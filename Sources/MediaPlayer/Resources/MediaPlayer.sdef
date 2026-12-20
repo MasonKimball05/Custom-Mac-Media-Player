@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!-- What other apps and scripts can ask for. ScriptingCommands.swift answers; the codes here and there have to match. -->
+<dictionary title="Media Player Terminology">
+  <suite name="Media Player Suite" code="MdPl" description="What&#x27;s playing, and what you played before. Every value is text.">
+    <record-type name="media info" code="Mmed" description="What&#x27;s playing. State is playing or paused; can do names what works right now: toggle, next, previous, seek.">
+      <property name="id" code="ID  " type="text"/>
+      <property name="title" code="Ettl" type="text"/>
+      <property name="artist" code="Eart" type="text"/>
+      <property name="album" code="Ealb" type="text"/>
+      <property name="state" code="Esta" type="text"/>
+      <property name="position" code="Epos" type="text" description="In seconds."/>
+      <property name="duration" code="Edur" type="text" description="In seconds."/>
+      <property name="speed" code="Erat" type="text"/>
+      <property name="can do" code="Ecan" type="text"/>
+      <property name="shuffle" code="Eshf" type="text" description="on or off"/>
+      <property name="repeating" code="Erpt" type="text" description="off, all or one"/>
+      <property name="kind" code="Ekin" type="text" description="video or audio"/>
+    </record-type>
+    <record-type name="recent item" code="Mrec" description="Something played before. Position is where it stopped, if it wasn&#x27;t finished.">
+      <property name="id" code="ID  " type="text"/>
+      <property name="title" code="Ettl" type="text"/>
+      <property name="position" code="Epos" type="text"/>
+      <property name="duration" code="Edur" type="text"/>
+      <property name="kind" code="Ekin" type="text"/>
+    </record-type>
+    <record-type name="playlist info" code="Mpls" description="A saved playlist.">
+      <property name="id" code="ID  " type="text"/>
+      <property name="title" code="Ettl" type="text"/>
+      <property name="item count" code="Ecnt" type="text"/>
+    </record-type>
+    <command name="now playing" code="MdPlNwPl" description="What&#x27;s playing or paused: one item, or none.">
+      <result><type type="media info" list="yes"/></result>
+    </command>
+    <command name="play or pause media" code="MdPlPlPs" description="Play or pause.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+    </command>
+    <command name="next media" code="MdPlNxMd" description="Go to the next item in the playlist.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+    </command>
+    <command name="previous media" code="MdPlPvMd" description="Go back to the start, or to the previous item in the first few seconds.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+    </command>
+    <command name="seek media" code="MdPlSkMd" description="Move to a moment in what&#x27;s playing.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+      <parameter name="to" code="Eato" type="text" description="Seconds from its start."/>
+    </command>
+    <command name="shuffle media" code="MdPlShMd" description="Turn shuffle on or off.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+      <parameter name="to" code="Eato" type="text" description="on or off"/>
+    </command>
+    <command name="repeat media" code="MdPlRpMd" description="Choose what repeats.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+      <parameter name="to" code="Eato" type="text" description="off, all or one"/>
+    </command>
+    <command name="media picture" code="MdPlCvMd" description="The artwork in a song, or a still from a video, as a small JPEG.">
+      <direct-parameter type="text" description="the id of what&#x27;s playing"/>
+      <result type="any"/>
+    </command>
+    <command name="recent media" code="MdPlRcMd" description="What you played last, the latest first.">
+      <result><type type="recent item" list="yes"/></result>
+    </command>
+    <command name="saved playlists" code="MdPlLsPl" description="Your saved playlists.">
+      <result><type type="playlist info" list="yes"/></result>
+    </command>
+    <command name="play media" code="MdPlOpMd" description="Play a recent item or a saved playlist, and bring Media Player forward. A playlist replaces what&#x27;s in the queue.">
+      <direct-parameter type="text" description="its id"/>
+      <parameter name="shuffle" code="Eshf" type="text" optional="yes" description="on, to shuffle a playlist"/>
+    </command>
+  </suite>
+</dictionary>

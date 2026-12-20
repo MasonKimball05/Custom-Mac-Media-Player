@@ -33,6 +33,11 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
     nonisolated(unsafe) private var lastKnownTime: Double = 0
     nonisolated(unsafe) private var lastKnownDuration: Double = 0
 
+    /// mpv's "eof-reached" and "pause", which together mean a file has finished. Only touched
+    /// on the event thread.
+    nonisolated(unsafe) private var isAtEndOfFile = false
+    nonisolated(unsafe) private var isPaused = false
+
     override init() {
         super.init()
         setUpHandle()
@@ -54,6 +59,9 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
         // and never registers that listener. coreaudio stays as the fallback so audio still
         // plays if AVFoundation's output can't open.
         mpv_set_option_string(handle, "ao", "avfoundation,coreaudio")
+        // That output drops the last second and a half of what it's given when a file ends,
+        // so give it two seconds of silence to drop instead of the end of the song.
+        mpv_set_option_string(handle, "af", "lavfi=[apad=pad_dur=2]")
         // mpv's own default cap is 130 — raised so the app-level volume-boost setting
         // (which is what actually gates whether callers ever send >100 here) isn't
         // silently clamped a second time underneath it.
@@ -95,6 +103,12 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
 
         mpv_observe_property(handle, 0, "time-pos", MPV_FORMAT_DOUBLE)
         mpv_observe_property(handle, 0, "duration", MPV_FORMAT_DOUBLE)
+        // How it says a file has finished. With keep-open it stays loaded on its last frame,
+        // so there's no END_FILE event for that. "eof-reached" alone is too early: it means
+        // everything has been read, with the last few seconds of sound still to be heard.
+        // mpv pauses itself once they have been.
+        mpv_observe_property(handle, 0, "eof-reached", MPV_FORMAT_FLAG)
+        mpv_observe_property(handle, 0, "pause", MPV_FORMAT_FLAG)
         // Seconds of media cached ahead of the current position — the closest mpv
         // equivalent to AVFoundation's loadedTimeRanges, used to drive the scrubber's
         // buffered-range indicator instead of leaving it pinned at "fully available".
@@ -184,11 +198,16 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
         }
     }
 
+    /// What was last asked for. mpv pauses by itself at the end of a file.
+    private var isPlayRequested = false
+
     func play() {
+        isPlayRequested = true
         setFlag("pause", false)
     }
 
     func pause() {
+        isPlayRequested = false
         setFlag("pause", true)
     }
 
@@ -416,6 +435,11 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
 
     // MARK: Property read/write helpers
 
+    func tags() async -> MediaTags {
+        func tag(_ name: String) -> String? { getStringProperty("metadata/by-key/\(name)").flatMap { $0.isEmpty ? nil : $0 } }
+        return MediaTags(artist: tag("artist"), album: tag("album"))
+    }
+
     private func getStringProperty(_ name: String) -> String? {
         guard let handle else { return nil }
         var ptr: UnsafeMutablePointer<CChar>?
@@ -554,6 +578,13 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
                 return
             }
 
+            if name == "eof-reached" || name == "pause" {
+                let isSet = property.format == MPV_FORMAT_FLAG && property.data?.assumingMemoryBound(to: Int32.self).pointee == 1
+                if name == "pause" { isPaused = isSet } else { isAtEndOfFile = isSet }
+                if isAtEndOfFile, isPaused { notifyEndOfMedia() }
+                return
+            }
+
             guard property.format == MPV_FORMAT_DOUBLE, let valuePtr = property.data else { return }
             let value = valuePtr.assumingMemoryBound(to: Double.self).pointee
             guard value.isFinite else { return }
@@ -574,9 +605,7 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
         case MPV_EVENT_END_FILE:
             guard let dataPtr = event.data else { return }
             let endFile = dataPtr.assumingMemoryBound(to: mpv_event_end_file.self).pointee
-            if endFile.reason == MPV_END_FILE_REASON_EOF {
-                notifyEndOfMedia()
-            } else if endFile.reason == MPV_END_FILE_REASON_ERROR {
+            if endFile.reason == MPV_END_FILE_REASON_ERROR {
                 notifyFailure(String(cString: mpv_error_string(endFile.error)))
             }
 
@@ -654,7 +683,11 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
     }
 
     nonisolated private func notifyEndOfMedia() {
-        Task { @MainActor [weak self] in self?.delegate?.engineDidReachEndOfMedia() }
+        Task { @MainActor [weak self] in
+            // Not for a file that's just been replaced, or a jump to the end while paused.
+            guard let self, isFileLoaded, isPlayRequested else { return }
+            delegate?.engineDidReachEndOfMedia()
+        }
     }
 
     nonisolated private func notifyFailure(_ message: String) {

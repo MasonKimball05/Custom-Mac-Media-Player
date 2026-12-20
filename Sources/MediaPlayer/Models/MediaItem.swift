@@ -1,6 +1,6 @@
 import Foundation
 
-enum RepeatMode {
+enum RepeatMode: String {
     case off
     case one
     case all
@@ -18,6 +18,16 @@ struct MediaItem: Identifiable, Hashable {
     /// path from Finder versus one resolved from a saved bookmark). Streams use the URL.
     var fileIdentity: String {
         url.isFileURL ? url.standardizedFileURL.path : url.absoluteString
+    }
+
+    /// The title to show outside the app: see `publicTitle(_:for:)`.
+    var publicTitle: String { Self.publicTitle(title, for: url) }
+
+    /// A network stream's title is cut from its address, which can hold something private
+    /// (a token, say), so other apps are given just the host.
+    static func publicTitle(_ title: String, for url: URL?) -> String {
+        guard let url else { return "Network Stream" }
+        return url.isFileURL || ShelfClient.isShelfURL(url) ? title : url.host ?? "Network Stream"
     }
 
     init(url: URL) {

@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import MediaPlayer
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The playback state that changes ~10 times a second — split out of PlayerViewModel so
 /// those ticks only redraw views that actually display a clock. Published on the view
@@ -64,6 +65,20 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     @Published private(set) var currentChapterID: Chapter.ID?
     private var chapters: [Chapter] = []
     @Published private(set) var isVideoTrackPresent = true
+
+    /// Whether it's a video, for other apps: nil until that's known. `isVideoTrackPresent`
+    /// assumes a video until the file loads, and counts a song's cover as one.
+    var currentItemIsVideo: Bool? {
+        guard let item = currentItem else { return nil }
+        if MediaFormat.isVideo(item.url) == false { return false }
+        return hasLoadedCurrentItem ? isVideoTrackPresent : nil
+    }
+    private var hasLoadedCurrentItem = false
+
+    @Published private(set) var tags = MediaTags()
+
+    /// What other apps can see and do.
+    private var scripting: ScriptingCommands?
     @Published private(set) var activeEngineKind: PlaybackEngineKind = .avFoundation
     @Published var errorMessage: String?
 
@@ -256,6 +271,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         loadRecentFiles()
         restoreSession()
         setUpNowPlayingCommands()
+        scripting = ScriptingCommands(player: self)
 
         // Best-effort final save on normal quit, on top of the throttled periodic save
         // in engineDidUpdateTime — catches whatever's happened in the last few seconds
@@ -268,6 +284,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
             // assumeIsolated tells it what's already true instead of hopping to a
             // Task, which could get cut off by process exit before it runs.
             MainActor.assumeIsolated {
+                self?.rememberPosition()
                 self?.persistSession()
             }
         }
@@ -386,16 +403,13 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
             return
         }
         var item = MediaItem(url: url)
-        item.isVideo = !Self.audioExtensions.contains(url.pathExtension.lowercased())
+        item.isVideo = MediaFormat.isVideo(url) ?? true
         playlist.append(item)
         play(item: item)
         regenerateShuffleOrder()
         persistSession()
         recordRecentFile(item)
     }
-
-    /// The audio formats shelf serves (its library.kinds), for links that only carry a name.
-    private static let audioExtensions: Set<String> = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "alac", "aiff", "wma"]
 
     /// Adds library files to the end of the queue without playing them.
     func enqueueLibraryFiles(_ files: [ShelfFile]) {
@@ -416,6 +430,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
 
     func removeItems(_ ids: Set<MediaItem.ID>) {
         guard !ids.isEmpty else { return }
+        rememberPosition()
         let removedURLs = playlist.filter { ids.contains($0.id) }.map(\.url)
         playlist.removeAll { ids.contains($0.id) }
         shuffleOrder.removeAll { ids.contains($0) }
@@ -432,6 +447,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     }
 
     func clearPlaylist() {
+        rememberPosition()
         let removedURLs = playlist.map(\.url)
         playlist.removeAll()
         shuffleOrder.removeAll()
@@ -446,6 +462,8 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     private func resetPlaybackState() {
         activeEngine.stop()
         currentItemID = nil
+        tags = MediaTags()
+        hasEnded = false
         isPlaying = false
         currentTime = 0
         duration = 0
@@ -467,16 +485,12 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         // playback by up to the save throttle's few seconds — that reads as a second copy
         // that jumped backward, not as "still playing the one you already had going."
         if item.id == currentItemID, resumeAt == nil {
-            if autoPlay, !isPlaying {
-                activeEngine.play()
-                isPlaying = true
-                updateNowPlayingInfo()
-            }
+            if autoPlay, !isPlaying { togglePlayPause() }
             return
         }
 
         // Last word on the item being left, before currentItemID moves on.
-        reportLibraryProgress(force: true)
+        rememberPosition()
 
         let startPosition = resumeAt ?? storedResumePosition(for: item.url)
         errorMessage = nil
@@ -489,6 +503,10 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         // and draw once before mpv will load the file (see "Load sequencing" in MPVEngine),
         // and the previous file being audio-only would otherwise leave it hidden.
         isVideoTrackPresent = true
+        hasLoadedCurrentItem = false
+        hasEnded = false
+        didSeekToStart = false
+        tags = MediaTags()
         loopPointA = nil
         loopPointB = nil
         chapters = []
@@ -571,25 +589,39 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         updateNowPlayingInfo()
     }
 
+    var hasNext: Bool {
+        item(after: currentItemID) != nil || (repeatMode == .all && currentItemID != nil)
+    }
+
+    /// Does nothing at the end of the playlist, unless it repeats.
     func playNext() {
         if let next = item(after: currentItemID) {
             play(item: next)
         } else if repeatMode == .all, let first = orderedPlaylist.first {
-            play(item: first)
-        } else {
-            isPlaying = false
+            if first.id == currentItemID {
+                // The only one there is, which play(item:) would leave as it is.
+                restartCurrentItem()
+            } else {
+                play(item: first)
+            }
         }
+    }
+
+    private func restartCurrentItem() {
+        seek(to: 0)
+        activeEngine.play()
+        isPlaying = true
+        updateNowPlayingInfo()
     }
 
     func playPrevious() {
         guard currentItemID != nil else { return }
-        // Restart current track if we're more than 3s in, like most players.
-        if currentTime > 3 {
-            seek(to: 0)
-            return
-        }
-        if let previous = item(before: currentItemID) {
+        // Restart current track if we're more than 3s in, like most players, or if there's
+        // nothing before it.
+        if currentTime <= 3, let previous = item(before: currentItemID) {
             play(item: previous)
+        } else {
+            seek(to: 0)
         }
     }
 
@@ -632,10 +664,17 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
 
     // MARK: Transport controls
 
+    /// It played to the end and stopped there, so playing means from the start.
+    private var hasEnded = false
+
     func togglePlayPause() {
+        if hasEnded {
+            restartCurrentItem()
+            return
+        }
         if isPlaying {
             activeEngine.pause()
-            reportLibraryProgress(force: true)
+            rememberPosition()
         } else {
             activeEngine.setRate(playbackRate)
             activeEngine.play()
@@ -644,11 +683,17 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         updateNowPlayingInfo()
     }
 
+    /// Not while a file is loading, or in a live stream, which have no length to move within.
+    var canSeek: Bool { duration > 0 }
+
     func seek(to seconds: Double) {
         let clamped = max(0, min(seconds, duration))
         activeEngine.seek(to: clamped)
         currentTime = clamped
+        hasEnded = false
+        didSeekToStart = clamped <= 5
         updateNowPlayingInfo()
+        scripting?.playerDidSeek()
     }
 
     func skip(by seconds: Double) {
@@ -714,6 +759,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         duration = seconds
         if let idx = playlist.firstIndex(where: { $0.id == currentItemID }) {
             playlist[idx].duration = seconds
+            rememberDuration(seconds, of: playlist[idx])
         }
         updateNowPlayingInfo()
     }
@@ -735,11 +781,18 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     func engineDidBecomeReady(hasVideoTrack: Bool) {
         isLoading = false
         isVideoTrackPresent = hasVideoTrack
+        hasLoadedCurrentItem = true
         // Local files: once the engine reports ready, treat scrubbing as fully available.
         // AVFoundation will immediately refine this via loadedTimeRanges if it's more precise.
         bufferedFraction = 1
         chapters = activeEngine.availableChapters().sorted { $0.startTime < $1.startTime }
         updateCurrentChapter()
+        Task { [engine = activeEngine, id = currentItemID] in
+            let found = await engine.tags()
+            guard id == currentItemID else { return }
+            tags = found
+            updateNowPlayingInfo()
+        }
     }
 
     /// Assigns only on an actual change — this runs on every time tick, and publishing
@@ -755,23 +808,29 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     func engineDidReachEndOfMedia() {
         // Watched to the end: the desktop forgets the position, like this Mac does.
         reportLibraryProgress(force: true, position: duration)
+        // The last time an engine reports falls a little short.
+        currentTime = duration
+        recordFileResumePosition()
         if repeatMode == .one {
-            seek(to: 0)
-            activeEngine.play()
+            restartCurrentItem()
             return
         }
         let autoAdvance = UserDefaults.standard.object(forKey: AppSettingsKeys.autoAdvancePlaylist) as? Bool
             ?? AppSettingsDefaults.autoAdvancePlaylist
-        if autoAdvance {
+        if autoAdvance, hasNext {
             playNext() // handles repeatMode == .all wraparound itself
         } else {
             isPlaying = false
+            hasEnded = true
+            updateNowPlayingInfo()
         }
     }
 
     func engineDidFail(message: String) {
         isLoading = false
+        isPlaying = false
         errorMessage = message
+        updateNowPlayingInfo()
     }
 
     // MARK: Tracks & subtitles
@@ -1026,20 +1085,34 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     }
 
     private func recordFileResumePosition() {
-        guard let item = currentItem else { return }
+        // Without a length, there's no telling whether it's nearly over.
+        guard let item = currentItem, duration > 0 else { return }
         var positions = loadFileResumePositions()
         // Within the last few seconds of the file: treat it as finished and forget the
         // position, same as "continue watching" rows drop something you've actually seen.
-        // Barely started: not worth remembering either.
-        if duration > 0, duration - currentTime < 5 {
+        // Barely started: not worth remembering either, and going back to the start means
+        // forgetting. Without that seek it isn't a choice: a file reads 0 for a moment while
+        // it's on its way to where it left off.
+        if duration - currentTime < 5 {
             positions.removeValue(forKey: item.url.absoluteString)
         } else if currentTime > 5 {
             positions[item.url.absoluteString] = currentTime
+        } else if didSeekToStart {
+            positions.removeValue(forKey: item.url.absoluteString)
         } else {
             return
         }
         guard let data = try? JSONEncoder().encode(positions) else { return }
         UserDefaults.standard.set(data, forKey: AppSettingsKeys.perFileResumePositions)
+    }
+
+    private var didSeekToStart = false
+
+    /// Saves exactly where this is, before pausing, moving on, or quitting. While it plays,
+    /// that only happens every few seconds.
+    private func rememberPosition() {
+        recordFileResumePosition()
+        reportLibraryProgress(force: true)
     }
 
     private var lastLibraryProgressReport = Date.distantPast
@@ -1140,20 +1213,51 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
             return nil
         }
         if let cached = playlistThumbnails[item.fileIdentity] { return cached }
-        // A tenth of the way in skips the black frame most videos open on.
-        let seconds = item.duration.map { min($0 * 0.1, 30) } ?? 5
-        var image = await Self.frame(of: item.url, at: seconds, maxWidth: 120)
-        if image == nil, seconds > 0 {
-            // Shorter than the guess, when the duration isn't known yet.
-            image = await Self.frame(of: item.url, at: 0, maxWidth: 120)
-        }
-        if let image {
+        if let image = await Self.still(of: item, maxWidth: 120) {
             playlistThumbnails[item.fileIdentity] = image
             thumbnailFailures[item.fileIdentity] = nil
         } else {
             thumbnailFailures[item.fileIdentity] = Date()
         }
-        return image
+        return playlistThumbnails[item.fileIdentity]
+    }
+
+    /// A frame that stands for the whole video.
+    private static func still(of item: MediaItem, maxWidth: CGFloat) async -> CGImage? {
+        // A tenth of the way in skips the black frame most videos open on.
+        let seconds = item.duration.map { min($0 * 0.1, 30) } ?? 5
+        if let image = await frame(of: item.url, at: seconds, maxWidth: maxWidth) { return image }
+        // Shorter than the guess, when the duration isn't known yet.
+        return seconds > 0 ? await frame(of: item.url, at: 0, maxWidth: maxWidth) : nil
+    }
+
+    /// The picture other apps show for what's playing: a song's artwork, or a still. Once
+    /// found, it's kept while it's the current item. If not, the next time looks again, since a
+    /// library's may only have been slow to arrive.
+    func picture(of item: MediaItem) async -> Data? {
+        if let picture, picture.item == item.id { return await picture.data.value }
+        let data = Task { await Self.findPicture(of: item) }
+        picture = (item.id, data)
+        let found = await data.value
+        if found == nil, picture?.item == item.id { picture = nil }
+        return found
+    }
+    private var picture: (item: MediaItem.ID, data: Task<Data?, Never>)?
+
+    private static func findPicture(of item: MediaItem) async -> Data? {
+        if let id = ShelfClient.fileID(of: item.url) {
+            return await ShelfThumbnails.shared.image(for: id)?.cgImage(forProposedRect: nil, context: nil, hints: nil)?.jpeg(maxSide: 320)
+        }
+        guard item.url.isFileURL else { return nil }
+        guard MediaFormat.isVideo(item.url) == false else { return await still(of: item, maxWidth: 320)?.jpeg(maxSide: 320) }
+        let metadata = (try? await AVURLAsset(url: item.url).load(.commonMetadata)) ?? []
+        for artwork in AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork) {
+            if let data = try? await artwork.load(.dataValue), let image = NSBitmapImageRep(data: data)?.cgImage {
+                return image.jpeg(maxSide: 320)
+            }
+        }
+        // mpv reads artwork in formats AVFoundation doesn't (Opus, say), as a video of one frame.
+        return await MPVThumbnailer.shared.thumbnail(for: item.url, at: 0, maxWidth: 320, isPreview: false)?.jpeg(maxSide: 320)
     }
 
     /// Fills in the length of every local file that hasn't been played yet (playing one
@@ -1203,7 +1307,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         let entries = playlist.compactMap(makeEntry(for:))
         let currentIndex = playlist.firstIndex { $0.id == currentItemID }
         let session = PersistedSession(
-            entries: entries, currentIndex: currentIndex, currentTime: currentTime,
+            entries: entries, currentIndex: currentIndex, currentTime: hasEnded ? 0 : currentTime,
             activeSavedPlaylistID: activeSavedPlaylistID
         )
         guard let data = try? JSONEncoder().encode(session) else { return }
@@ -1324,6 +1428,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     /// playing) so you can look at what's there before picking something.
     func loadSavedPlaylist(id: UUID) {
         guard let saved = savedPlaylists.first(where: { $0.id == id }) else { return }
+        rememberPosition()
         let previousURLs = playlist.map(\.url)
         playlist = saved.entries.compactMap(resolveEntry)
         regenerateShuffleOrder()
@@ -1331,6 +1436,16 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         activeSavedPlaylistID = id
         persistSession()
         releaseSecurityScopedAccessIfUnused(previousURLs)
+    }
+
+    /// Loads it and starts playing. False, leaving the queue alone, if none of it is there.
+    func playSavedPlaylist(_ saved: SavedPlaylist, shuffled: Bool?) -> Bool {
+        guard saved.entries.contains(where: isAvailable) else { return false }
+        if let shuffled { isShuffled = shuffled }
+        loadSavedPlaylist(id: saved.id)
+        guard let first = orderedPlaylist.first else { return false }
+        play(item: first)
+        return true
     }
 
     func deleteSavedPlaylist(id: UUID) {
@@ -1363,12 +1478,39 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
 
     private func recordRecentFile(_ item: MediaItem) {
         guard let entry = makeEntry(for: item) else { return }
+        // Keeps its id, which other apps use to ask for it.
+        let known = recentFiles.first { $0.urlString == item.url.absoluteString }
         recentFiles.removeAll { $0.urlString == item.url.absoluteString }
-        recentFiles.insert(RecentFile(id: UUID(), title: item.title, urlString: item.url.absoluteString, entry: entry), at: 0)
+        recentFiles.insert(RecentFile(
+            id: known?.id ?? UUID(), title: item.title, urlString: item.url.absoluteString, entry: entry,
+            duration: item.duration ?? known?.duration
+        ), at: 0)
         if recentFiles.count > 10 {
             recentFiles.removeLast(recentFiles.count - 10)
         }
         persistRecentFiles()
+    }
+
+    private func rememberDuration(_ seconds: Double, of item: MediaItem) {
+        guard let index = recentFiles.firstIndex(where: { $0.urlString == item.url.absoluteString }),
+              abs((recentFiles[index].duration ?? 0) - seconds) > 1 else { return }
+        recentFiles[index].duration = seconds
+        persistRecentFiles()
+    }
+
+    func isAvailable(_ recent: RecentFile) -> Bool { isAvailable(recent.entry) }
+
+    /// Whether a local file is still there, without connecting to the disk it's on or keeping
+    /// access to it. Library files and streams count as there: only playing them would tell.
+    private func isAvailable(_ entry: PersistedPlaylistEntry) -> Bool {
+        guard let bookmark = entry.bookmarkData else { return entry.remoteURLString != nil }
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+            relativeTo: nil, bookmarkDataIsStale: &isStale
+        ) else { return false }
+        // Bookmarks follow a file into the Trash.
+        return !url.pathComponents.contains(".Trash") && !url.pathComponents.contains(".Trashes")
     }
 
     /// Adds a recent file back onto the current queue and plays it — reopening it also
@@ -1540,7 +1682,21 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         if duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = duration
         }
+        info[MPMediaItemPropertyArtist] = tags.artist
+        info[MPMediaItemPropertyAlbumTitle] = tags.album
         center.nowPlayingInfo = info
         center.playbackState = isPlaying ? .playing : .paused
+    }
+}
+
+private extension CGImage {
+    /// Scaled down to fit, if it's larger.
+    func jpeg(maxSide: Int) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, self, [
+            kCGImageDestinationImageMaxPixelSize: maxSide, kCGImageDestinationLossyCompressionQuality: 0.8,
+        ] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }

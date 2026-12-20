@@ -359,6 +359,27 @@ different ways to reuse a playlist later, which solve different problems:
   not a bug so much as a sandboxing reality; there's no way around it short
   of much broader file-access entitlements.
 
+### Other apps and scripts
+
+Other apps can show and control what's playing: the title, artist, artwork or a still,
+position, and what can be done with it, plus recent files and saved playlists to open. It's
+made for Hop, my launcher. macOS asks before letting an app do any of this, and you can change
+your mind in System Settings ▸ Privacy & Security ▸ Automation.
+
+Scripts can use it too. Script Editor ▸ File ▸ Open Dictionary lists every command:
+
+```applescript
+tell application "Media Player" to now playing
+```
+
+- Answers never hold a file's path, a library address, or a stream's URL. A network stream is
+  named by its host.
+- Opening a saved playlist this way replaces what's in the queue, as it does in the app.
+- The player posts `com.masonkimball.MediaPlayer.media-changed` as a distributed notification
+  when something changes, with nothing else in it, so an app doesn't have to keep asking.
+- The commands are in `Resources/MediaPlayer.sdef` and answered in
+  `Scripting/ScriptingCommands.swift`.
+
 ## Installing
 
 Download `Media-Player-<version>.dmg` from the [Releases](../../releases) page,
@@ -524,6 +545,17 @@ The same goes for reading: the track list and chapters are observed
 (`track-list`, `chapter-list`) and cached as mpv reports changes, rather than
 read synchronously each time the controls redraw.
 
+### Knowing when a file has ended
+
+mpv runs with `keep-open`, so a finished file stays on its last frame instead of closing, and
+there's no event for it. `eof-reached` comes too early: everything has been read, but the last
+few seconds of sound are still waiting to be heard. MPVEngine counts a file as finished once mpv
+has also paused itself, which it does after that.
+
+mpv's `avfoundation` audio output (used because the default one can crash when audio devices
+change) drops about the last second and a half of every file. A filter adds two seconds of
+silence to the end, so that's what gets dropped.
+
 ### Subtitles stay above the controls
 
 While the controls bar is showing, subtitles move up so the bar doesn't cover
@@ -619,6 +651,7 @@ Sources/MediaPlayer/
 ├── Library/        Client for the shelf media server, and the Keychain
 ├── Models/         MediaItem, tracks/chapters, saved playlists, settings keys, remappable shortcuts
 ├── Playback/       PlaybackEngine protocol + the AVFoundation and mpv implementations, ffmpeg runner
+├── Scripting/      What other apps and scripts can see and control
 ├── Subtitles/      Subtitle parsing, finding, keeping, and adding to files
 ├── ViewModels/     PlayerViewModel (facade over the active engine) and PlaybackClock
 ├── Views/

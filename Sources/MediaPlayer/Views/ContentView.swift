@@ -152,6 +152,15 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .showMediaInfo)) { _ in
             showingMediaInfoSheet = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .showPlayer)) { _ in
+            showingHomeScreen = false
+            window?.deminiaturize(nil)
+            // macOS decides whether an app in the background may become the active one (the
+            // one that asked can also activate this), so at least show the window.
+            window?.orderFrontRegardless()
+            window?.makeKey()
+            NSApp.activate()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .saveSnapshot)) { _ in
             saveSnapshotPanel()
         }

@@ -22,6 +22,12 @@ enum PlaybackEngineError: Error, LocalizedError {
     }
 }
 
+/// Who made it, where the file says.
+struct MediaTags: Equatable {
+    var artist: String?
+    var album: String?
+}
+
 enum MediaFormat {
     /// Extensions AVFoundation cannot demux, so we need mpv (which bundles its own
     /// ffmpeg-based demuxer) for these regardless of the codec inside the container.
@@ -40,6 +46,17 @@ enum MediaFormat {
 
     static func requiredEngine(for url: URL) -> PlaybackEngineKind {
         mpvOnlyExtensions.contains(url.pathExtension.lowercased()) ? .mpv : .avFoundation
+    }
+
+    private static let audioExtensions: Set<String> = [
+        "mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "alac", "aiff", "aif", "wma"
+    ]
+
+    /// Going by the name alone, which is all there is before a file loads. Nil when the name
+    /// doesn't say.
+    static func isVideo(_ url: URL) -> Bool? {
+        if audioExtensions.contains(url.pathExtension.lowercased()) { return false }
+        return isSupportedFile(url) ? true : nil
     }
 
     static func isSupportedFile(_ url: URL) -> Bool {
@@ -94,6 +111,7 @@ protocol PlaybackEngine: AnyObject {
     func stepFrame(forward: Bool)
     func saveSnapshot(to url: URL) async throws
     func mediaInfo() async -> MediaInfo
+    func tags() async -> MediaTags
     /// A small, fast, low-fidelity frame for the scrubber's hover preview — not the same
     /// as `saveSnapshot`, which is a deliberate full-quality capture. `nil` means "not
     /// supported" (the mpv engine doesn't implement this) or "couldn't generate one",

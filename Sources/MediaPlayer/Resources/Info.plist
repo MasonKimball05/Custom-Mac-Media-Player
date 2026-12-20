@@ -90,8 +90,12 @@
 			</dict>
 		</dict>
 	</dict>
+	<key>NSAppleScriptEnabled</key>
+	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Mason Kimball.</string>
+	<key>OSAScriptingDefinition</key>
+	<string>MediaPlayer.sdef</string>
 	<key>OpenSubtitlesAPIKey</key>
 	<string>$(OPENSUBTITLES_API_KEY)</string>
 	<key>SUEnableAutomaticChecks</key>

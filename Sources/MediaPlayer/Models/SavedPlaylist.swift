@@ -19,4 +19,8 @@ struct RecentFile: Codable, Identifiable {
     let title: String
     let urlString: String
     let entry: PersistedPlaylistEntry
+    /// Known once it's been played. Absent in lists saved before this existed.
+    var duration: Double?
+
+    var publicTitle: String { MediaItem.publicTitle(title, for: URL(string: urlString)) }
 }

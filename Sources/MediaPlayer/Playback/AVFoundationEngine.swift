@@ -392,6 +392,16 @@ final class AVFoundationEngine: PlaybackEngine {
         return try? await generator.image(at: time).image
     }
 
+    func tags() async -> MediaTags {
+        guard let metadata = try? await player.currentItem?.asset.load(.metadata) else { return MediaTags() }
+        // By common key in all of it: `.commonMetadata` leaves out a FLAC file's tags.
+        func tag(_ key: AVMetadataKey) async -> String? {
+            let found = metadata.first { $0.commonKey == key }
+            return try? await found?.load(.stringValue).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return MediaTags(artist: await tag(.commonKeyArtist), album: await tag(.commonKeyAlbumName))
+    }
+
     func mediaInfo() async -> MediaInfo {
         var info = MediaInfo(engineName: "AVFoundation")
         guard let item = player.currentItem else { return info }
