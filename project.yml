@@ -14,6 +14,8 @@ settings:
     DEVELOPMENT_TEAM: F4P3T9JYP2
 
 # Config.xcconfig pulls in Local.xcconfig, which holds what can't be in a public repository.
+# Listed as a file too, or it gets a new random ID in the project every time it's generated.
+fileGroups: [Config.xcconfig]
 configFiles:
   Debug: Config.xcconfig
   Release: Config.xcconfig

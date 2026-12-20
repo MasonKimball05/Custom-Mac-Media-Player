@@ -135,7 +135,7 @@
 		E1DFEFF772CC9E18E785CA45 /* MediaPlayer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "MediaPlayer-Bridging-Header.h"; sourceTree = "<group>"; };
 		E5B3638C4BAA34BB699FB98D /* MediaPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MediaPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EFF81126AE16A2809003E023 /* MediaGuess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGuess.swift; sourceTree = "<group>"; };
-		"TEMP_54F8CA43-2213-4721-9642-466F212A264A" /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		F93FD3516603B50400205FF2 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -352,6 +352,7 @@
 		CC1F42D75A15244FBDDC55CD = {
 			isa = PBXGroup;
 			children = (
+				F93FD3516603B50400205FF2 /* Config.xcconfig */,
 				BAC2094FE10767AB4712E755 /* Sources */,
 				3FC077C42F5E39CC53E70DDF /* Products */,
 			);
@@ -388,10 +389,10 @@
 			path = Models;
 			sourceTree = "<group>";
 		};
-		"TEMP_DDBA54E5-7FE9-45D8-A0FB-A31474C3261E" /* Custom-Mac-Media-Player */ = {
+		"TEMP_AA2E454B-59C2-46A9-9082-74F37D120F66" /* Custom-Mac-Media-Player */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_54F8CA43-2213-4721-9642-466F212A264A" /* Config.xcconfig */,
+				F93FD3516603B50400205FF2 /* Config.xcconfig */,
 			);
 			path = "Custom-Mac-Media-Player";
 			sourceTree = "<group>";
@@ -539,7 +540,7 @@
 /* Begin XCBuildConfiguration section */
 		6310E7CE3B56304CB5940F20 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_54F8CA43-2213-4721-9642-466F212A264A" /* Config.xcconfig */;
+			baseConfigurationReference = F93FD3516603B50400205FF2 /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -641,7 +642,7 @@
 		};
 		D383506C7B8CC2399658EC68 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_54F8CA43-2213-4721-9642-466F212A264A" /* Config.xcconfig */;
+			baseConfigurationReference = F93FD3516603B50400205FF2 /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
