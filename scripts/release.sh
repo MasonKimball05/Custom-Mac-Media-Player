@@ -62,7 +62,8 @@ if [ $publish = yes ]; then
   [ -z "$(git status --porcelain)" ] || fail "commit everything first, so the tag matches the build"
   [ -z "$(git log '@{upstream}..' --oneline)" ] || fail "push first, so the tag's commit is on GitHub"
   ! gh release view "v$version" >/dev/null 2>&1 || fail "v$version is already released"
-  published=$(curl -fsSL "$REPO/releases/latest/download/appcast.xml" 2>/dev/null | sed -n 's/.*<sparkle:version>\(.*\)<.*/\1/p' | sort -n | tail -1)
+  # (1.3.0 and earlier have no feed.)
+  published=$({ curl -fsSL "$REPO/releases/latest/download/appcast.xml" 2>/dev/null || true; } | sed -n 's/.*<sparkle:version>\(.*\)<.*/\1/p' | sort -n | tail -1)
   [ "$build" -gt "${published:-0}" ] || fail "CFBundleVersion is $build, but $published is already out, so nobody would be offered this update"
 fi
 
