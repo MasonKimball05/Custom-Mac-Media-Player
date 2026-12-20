@@ -34,7 +34,11 @@ struct ContentView: View {
 
     @State private var keyEventMonitor: Any?
 
-    var body: some View {
+    // In three parts because it's too much for the compiler as one: each long chain of
+    // modifiers is type-checked as a single expression, and slower Macs gave up on it.
+
+    /// The window's contents and toolbar.
+    private var layout: some View {
         HStack(spacing: 0) {
             if showSidebar {
                 SidebarContainerView(viewModel: viewModel, showingHomeScreen: $showingHomeScreen, onOpenFile: openFilePanel)
@@ -118,6 +122,11 @@ struct ContentView: View {
                 viewModel.addFiles([url])
             }
         }
+    }
+
+    /// What the menu bar's commands do here.
+    private var layoutWithCommands: some View {
+        layout
         .onReceive(NotificationCenter.default.publisher(for: .openMediaFile)) { _ in
             openFilePanel()
         }
@@ -146,6 +155,10 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .saveSnapshot)) { _ in
             saveSnapshotPanel()
         }
+    }
+
+    var body: some View {
+        layoutWithCommands
         .sheet(isPresented: $showingNetworkStreamSheet) {
             OpenNetworkStreamView(viewModel: viewModel)
         }
