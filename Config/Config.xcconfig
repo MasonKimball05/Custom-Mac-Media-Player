@@ -1,7 +1,7 @@
-// The app's own OpenSubtitles.com API key goes in Local.xcconfig, next to this file, as
+// The app's own OpenSubtitles.com API key goes in Local.xcconfig, in the folder above this one, as
 //
 //     OPENSUBTITLES_API_KEY = the key
 //
 // Git ignores that file. Without it everything builds, minus searching OpenSubtitles.
 OPENSUBTITLES_API_KEY =
-#include? "Local.xcconfig"
+#include? "../Local.xcconfig"

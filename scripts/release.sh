@@ -57,7 +57,7 @@ has_key=no
 grep -qE '^OPENSUBTITLES_API_KEY *= *[^ ]' Local.xcconfig 2>/dev/null && has_key=yes
 [ $has_key = yes ] || echo "note: no key in Local.xcconfig, so this build won't search OpenSubtitles"
 if [ $publish = yes ]; then
-  [ $has_key = yes ] || fail "a published build needs the OpenSubtitles key (see Config.xcconfig)"
+  [ $has_key = yes ] || fail "a published build needs the OpenSubtitles key (see Config/Config.xcconfig)"
   [ $notarize = yes ] || fail "only notarized builds are published"
   [ -z "$(git status --porcelain)" ] || fail "commit everything first, so the tag matches the build"
   [ -z "$(git log '@{upstream}..' --oneline)" ] || fail "push first, so the tag's commit is on GitHub"

@@ -15,10 +15,10 @@ settings:
 
 # Config.xcconfig pulls in Local.xcconfig, which holds what can't be in a public repository.
 # Listed as a file too, or it gets a new random ID in the project every time it's generated.
-fileGroups: [Config.xcconfig]
+fileGroups: [Config]
 configFiles:
-  Debug: Config.xcconfig
-  Release: Config.xcconfig
+  Debug: Config/Config.xcconfig
+  Release: Config/Config.xcconfig
 
 packages:
   # Updates the app from its GitHub releases. See Updater.swift.

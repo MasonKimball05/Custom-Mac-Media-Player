@@ -10,5 +10,5 @@ DerivedData/
 # scripts/release.sh output
 build/
 
-# The app's OpenSubtitles API key (see Config.xcconfig)
+# The app's OpenSubtitles API key (see Config/Config.xcconfig)
 Local.xcconfig

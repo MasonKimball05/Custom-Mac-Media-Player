@@ -130,12 +130,12 @@
 		D4AAAABC3EBD98583A982DB8 /* FFmpeg.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FFmpeg.swift; sourceTree = "<group>"; };
 		D730773159AEA7B26F99158B /* YTDLP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YTDLP.swift; sourceTree = "<group>"; };
 		DC9D881F51777620B02E551E /* WindowAccessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowAccessor.swift; sourceTree = "<group>"; };
+		DDAAA4F437A3CEFDB240CC31 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		DEFF983C6AEE7BE3F2F0F28E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DFC842256D600E2CB13D2FFF /* PersistedSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedSession.swift; sourceTree = "<group>"; };
 		E1DFEFF772CC9E18E785CA45 /* MediaPlayer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "MediaPlayer-Bridging-Header.h"; sourceTree = "<group>"; };
 		E5B3638C4BAA34BB699FB98D /* MediaPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MediaPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EFF81126AE16A2809003E023 /* MediaGuess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGuess.swift; sourceTree = "<group>"; };
-		F93FD3516603B50400205FF2 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -320,6 +320,14 @@
 			path = Settings;
 			sourceTree = "<group>";
 		};
+		B4864257507B1CEE416F13FB /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				DDAAA4F437A3CEFDB240CC31 /* Config.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		BAC2094FE10767AB4712E755 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -352,7 +360,7 @@
 		CC1F42D75A15244FBDDC55CD = {
 			isa = PBXGroup;
 			children = (
-				F93FD3516603B50400205FF2 /* Config.xcconfig */,
+				B4864257507B1CEE416F13FB /* Config */,
 				BAC2094FE10767AB4712E755 /* Sources */,
 				3FC077C42F5E39CC53E70DDF /* Products */,
 			);
@@ -387,14 +395,6 @@
 				CD3E1EC9F83E8ADF8EB7417E /* SavedPlaylist.swift */,
 			);
 			path = Models;
-			sourceTree = "<group>";
-		};
-		"TEMP_AA2E454B-59C2-46A9-9082-74F37D120F66" /* Custom-Mac-Media-Player */ = {
-			isa = PBXGroup;
-			children = (
-				F93FD3516603B50400205FF2 /* Config.xcconfig */,
-			);
-			path = "Custom-Mac-Media-Player";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -540,7 +540,7 @@
 /* Begin XCBuildConfiguration section */
 		6310E7CE3B56304CB5940F20 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = F93FD3516603B50400205FF2 /* Config.xcconfig */;
+			baseConfigurationReference = DDAAA4F437A3CEFDB240CC31 /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -642,7 +642,7 @@
 		};
 		D383506C7B8CC2399658EC68 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = F93FD3516603B50400205FF2 /* Config.xcconfig */;
+			baseConfigurationReference = DDAAA4F437A3CEFDB240CC31 /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
