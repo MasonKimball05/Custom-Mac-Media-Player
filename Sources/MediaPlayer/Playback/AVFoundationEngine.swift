@@ -28,6 +28,7 @@ final class AVFoundationEngine: PlaybackEngine {
     private var itemStatusObservation: AnyCancellable?
     private var itemDurationObservation: AnyCancellable?
     private var endObserver: AnyCancellable?
+    private var selectionObserver: AnyCancellable?
 
     /// Reports subtitle text for translation. One per item: an output can only be attached
     /// to a single AVPlayerItem at a time.
@@ -41,6 +42,13 @@ final class AVFoundationEngine: PlaybackEngine {
             .publisher(for: .AVPlayerItemDidPlayToEndTime)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.delegate?.engineDidReachEndOfMedia() }
+        // Left to itself, AVFoundation picks the subtitle track, whatever the user last chose,
+        // and can change it partway through. See chooseSubtitleTrack(for:).
+        player.appliesMediaSelectionCriteriaAutomatically = false
+        selectionObserver = NotificationCenter.default
+            .publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in self?.subtitleSelectionDidChange(for: note.object as? AVPlayerItem) }
         legibleDelegate.onText = { [weak self] text in
             self?.delegate?.engineDidUpdateSubtitleText(text)
         }
@@ -152,8 +160,34 @@ final class AVFoundationEngine: PlaybackEngine {
             self.audioGroup = audio
             self.legibleGroup = legible
             self.chapters = loadedChapters
+            self.chooseSubtitleTrack(for: playerItem)
             self.delegate?.engineDidBecomeReady(hasVideoTrack: !videoTracks.isEmpty)
         }
+    }
+
+    /// Subtitles are on or off for a new file according to what the user last chose, in
+    /// their own language when there is one.
+    private func chooseSubtitleTrack(for item: AVPlayerItem) {
+        guard let group = legibleGroup else { return }
+        let options = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+        if UserDefaults.standard.bool(forKey: AppSettingsKeys.subtitlesOn), let first = options.first {
+            let preferred = AVMediaSelectionGroup.mediaSelectionOptions(from: options, filteredAndSortedAccordingToPreferredLanguages: Locale.preferredLanguages)
+            item.select(preferred.first ?? first, in: group)
+        } else {
+            // "Forced" lines are the ones meant to show even with subtitles off, like
+            // translations of a few foreign words.
+            item.select(group.options.first { $0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }, in: group)
+        }
+    }
+
+    /// The legible output says when a line starts and ends, but goes quiet when its track is
+    /// switched away from, which would leave the last line on screen for good.
+    private func subtitleSelectionDidChange(for item: AVPlayerItem?) {
+        guard let item, item === player.currentItem else { return }
+        let hasTrack = legibleGroup.flatMap { item.currentMediaSelection.selectedMediaOption(in: $0) }
+            .map { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) } ?? false
+        if !hasTrack { delegate?.engineDidUpdateSubtitleText(nil) }
+        delegate?.engineDidUpdateTracks()
     }
 
     private static func loadChapters(from asset: AVAsset) async -> [Chapter] {

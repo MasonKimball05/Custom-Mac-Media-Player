@@ -136,6 +136,8 @@ private struct DownloadRow: View {
         case .finished(_, let files):
             Text(files.count == 1 ? "Downloaded" : "Downloaded \(files.count) files")
                 .font(.caption).foregroundStyle(.secondary)
+        case .sent:
+            Text("In your library").font(.caption).foregroundStyle(.secondary)
         case .failed(let message):
             Text(message)
                 .font(.caption).foregroundStyle(.red)
@@ -150,15 +152,18 @@ private struct DownloadRow: View {
     private var actions: some View {
         switch job.state {
         case .queued, .running:
-            iconButton("xmark.circle.fill", help: "Cancel Download") { downloads.cancel(job.id) }
+            iconButton("xmark.circle.fill", help: "Cancel") { downloads.cancel(job.id) }
         case .finished(let mediaFile, let files):
             if let mediaFile {
                 iconButton("play.circle.fill", help: "Play") { onPlay(mediaFile) }
             }
+            if ShelfClient.shared.isConfigured {
+                iconButton("arrow.up.circle.fill", help: "Send to Library") { downloads.sendToLibrary(files, title: job.title, thumbnailURL: job.thumbnailURL) }
+            }
             iconButton("magnifyingglass.circle.fill", help: "Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting(files)
             }
-        case .failed, .cancelled:
+        case .sent, .failed, .cancelled:
             iconButton("xmark.circle", help: "Remove from List") { downloads.remove(job.id) }
         }
     }

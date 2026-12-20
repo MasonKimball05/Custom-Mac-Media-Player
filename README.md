@@ -27,7 +27,7 @@ text color, background — mpv-backed files), frame-by-frame stepping
 Network Stream (⇧⌘O) for direct URLs, an A–B loop button, video
 brightness/contrast/saturation/gamma adjustment, and a volume-boost toggle
 for pushing the slider past 100%. The video and subtitle-appearance controls
-live behind the sliders button in the transport bar.
+live in the settings gear.
 
 That same popover has a subtitle **Text Encoding** picker (mpv-backed
 files). If a subtitle track shows up as garbled Latin-looking characters,
@@ -38,6 +38,86 @@ place. This works for tracks embedded in the container too: rather than
 mpv's `sub-reload` command, which only applies to external subtitle files,
 it re-selects the current track — see `setSubtitleAppearance` in
 [MPVEngine.swift](Sources/MediaPlayer/Playback/MPVEngine.swift).
+
+### Finding subtitles online
+
+Subtitles ▸ Find Subtitles Online… (Shift-Command-F) looks for subtitles for
+whatever's playing. [MediaGuess](Sources/MediaPlayer/Subtitles/MediaGuess.swift)
+reads the title, year, season and episode from the file's name, which you can
+correct, and there are two places to look:
+
+- **[OpenSubtitles.com](https://www.opensubtitles.com)**, for films and TV.
+  Alongside the title, it's sent a fingerprint of the file (its size plus a
+  sum of its first and last 64 KB), which finds subtitles timed for that exact
+  copy. A library file is fingerprinted from its two ends over the network,
+  without downloading the rest. Searching
+  is free, and each download counts against a daily limit, so one only happens
+  when you choose a result: a few a day without an account, more after signing
+  in to a free one (Settings ▸ Subtitles, kept in the Keychain).
+- **YouTube**, for files named the way yt-dlp names them (`Title [video ID]`):
+  the video's own subtitles and automatic captions, fetched with yt-dlp.
+
+OpenSubtitles' [terms](https://opensubtitles.stoplight.io/docs/opensubtitles-api/f43c0749230b3-terms-of-use-for-integrators)
+want one API key per app (not one per user), and a credit where subtitles are
+picked. The key isn't in this repository. To build with one, create it under
+API consumers in your OpenSubtitles.com profile and put it in a file called
+`Local.xcconfig`, which git ignores:
+
+```
+OPENSUBTITLES_API_KEY = your key
+```
+
+Without it, everything else works.
+
+### Keeping subtitles
+
+After adding subtitles, found or loaded from a file, the app asks what to do
+with them:
+
+- **Add to the video file.** They become a track in the MP4, MOV, MKV or WebM,
+  so any player can show them.
+  [SubtitleEmbedder](Sources/MediaPlayer/Subtitles/SubtitleEmbedder.swift) has
+  ffmpeg copy the picture and sound as they are into a new file in the app's
+  own storage, checks that nothing went missing (tracks, chapters, length),
+  and only then swaps it in for the original, in one step. It refuses files
+  with camera data tracks that ffmpeg can't carry over.
+- **Keep in Media Player.** Stored by the app and loaded whenever that file
+  plays. (They can't go next to the video: the sandbox opens the files you
+  pick, not the folders they're in.)
+- **Just this time.**
+
+### Searching what was said
+
+The sidebar's Subtitles tab (Command-F) lists every line of the current
+subtitles. Search them, ignoring case and accents, and click one to jump
+there. The engines only report the line on screen, so the text is read whole:
+from the subtitle file, or with ffmpeg from a track inside a local video.
+Tracks inside a video that's streaming aren't offered, since reading one means
+downloading the entire file, and picture-based tracks have no text.
+
+### Exporting clips
+
+File ▸ Export Clip… (Command-E) saves part of what's playing, starting from the
+A–B loop if one is set. **Exact** re-encodes, to cut on any frame. **Fast**
+copies, with no quality loss, but can only start on a keyframe, so it can
+begin a few seconds early.
+
+ffmpeg does the work for this and the sections above. It
+gets local files as an already-open file (its `fd:` protocol) rather than a
+path, because the sandbox's permission to open the file belongs to the app.
+
+### Library (shelf)
+
+The sidebar's Library tab browses, searches and plays the media on my desktop,
+served by [shelf](https://github.com/MasonKimball05/shelf) over Tailscale. Set
+the server and token in Settings ▸ Library. Playlists store a stable
+`shelf://<file-id>/<name>` address, and the real stream link, which is signed
+and expires, is fetched fresh for each play. Positions are saved on the server,
+so a film resumes on any Mac. Other apps can open `shelf://` addresses too.
+
+**Send to Library** copies a file there: from the playlist's right-click menu,
+the downloads list, or automatically after a download. The server has to allow
+it (`"uploads"` in its config) and never replaces a file it already has.
 
 ### Subtitle translation
 
@@ -281,37 +361,14 @@ different ways to reuse a playlist later, which solve different problems:
 
 ## Installing
 
-Download `Media-Player-<version>.zip` from the
-[Releases](../../releases) page, unzip it, and move **Media Player** to your
-Applications folder. It needs macOS 26 or later on Apple Silicon, plus
-[Homebrew](https://brew.sh) and mpv, which the app loads libmpv from:
+Download `Media-Player-<version>.dmg` from the [Releases](../../releases) page,
+open it, and drag **Media Player** to Applications. mpv and ffmpeg are included,
+so there's nothing else to install, with one exception: Download from URL, and
+finding YouTube subtitles, use [Homebrew](https://brew.sh)'s yt-dlp
+(`brew install yt-dlp`), which needs updating too often to include.
 
-```bash
-brew install mpv
-brew install yt-dlp   # optional, only for Download from URL
-```
-
-### Opening it the first time
-
-The app isn't signed with an Apple Developer ID or notarized by Apple (that
-takes a paid Apple Developer Program membership), so macOS blocks the first
-launch of the downloaded copy with a warning that it can't verify the app.
-Allow it once, either way:
-
-- **System Settings:** open the app (it's blocked), then go to System Settings ▸
-  Privacy & Security, scroll to Security, and click **Open Anyway** next to
-  "Media Player". Confirm, and enter your password if asked. The old
-  right-click ▸ Open shortcut no longer works as of macOS 15.
-- **Terminal:** remove the "downloaded from the internet" mark that triggers
-  the check:
-
-  ```bash
-  xattr -dr com.apple.quarantine "/Applications/Media Player.app"
-  ```
-
-After that it opens normally, including after updates you install the same
-way (each new download needs allowing once). Building from source (below)
-skips this entirely, since macOS only checks apps that were downloaded.
+It needs macOS 26 or later on Apple Silicon. It's signed with a Developer ID
+and notarized by Apple, so it opens like any other app.
 
 ## Building from source
 
@@ -325,6 +382,53 @@ open MediaPlayer.xcodeproj
 ```
 
 Then hit Run (⌘R).
+
+### Making a release
+
+`scripts/release.sh` builds the version in `project.yml`, signs it with the
+Developer ID certificate, adds mpv and
+ffmpeg, puts it in a DMG, has Apple notarize it, and checks
+the result at each step. It needs a saved login for Apple's notary service,
+set up once (see the top of the script). `--no-notarize` skips that part, and
+`--publish` goes on to make a **draft** GitHub release tagged `v<version>`,
+using `release-notes-<version>.md`.
+
+`scripts/bundle-libraries.py` does the including. It downloads Homebrew's own
+builds of libmpv, ffmpeg and the 40 or so libraries they load, made for the
+oldest macOS the app supports (the ones installed on a Mac are made for that
+Mac's version), checks them against Homebrew's checksums, and points them at
+each other inside the app instead of at `/opt/homebrew`. A build from Xcode
+skips all this and uses the Homebrew on your Mac.
+
+mpv and this ffmpeg are under the GPL, so while this repository is MIT, the
+**released app** as a whole is under the GPL, version 3. Every license, and where
+to get each source, is in the app at `Contents/Resources/Third-Party`.
+
+Local builds carry `get-task-allow`, a debugging permission that Xcode adds and
+the notary service rejects. The script builds without it
+(`CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO`).
+
+### Updates
+
+The app updates itself with [Sparkle](https://sparkle-project.org)
+([Updater.swift](Sources/MediaPlayer/App/Updater.swift)). Once a day it reads
+`appcast.xml` from the latest GitHub release, which `release.sh` makes and
+attaches: the version, its notes, and a signature for the DMG. Debug builds
+don't check.
+
+- **Raise `CFBundleVersion` every release**, not only the version people see.
+  It's what installed copies compare. `--publish` refuses to go on otherwise.
+- **The signing key is in the login keychain** of the Mac that makes releases,
+  and copies already out there only accept updates signed with it. Back it up
+  somewhere safe, and never in this repository. After a release build, this
+  writes it to a file (run it from this folder):
+
+  ```bash
+  build/release-dd/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account com.masonkimball.MediaPlayer -x ~/Desktop/media-player-update-key
+  ```
+- The sandbox doesn't let the app replace itself, so Sparkle's helper does,
+  which is what the `mach-lookup` entitlements are for. Each of Sparkle's parts
+  has to be signed on its own, so the script does that after adding mpv.
 
 ### Regenerating the project
 
@@ -474,13 +578,19 @@ fixes the files it saves, so they also play properly in other players.
 
 ### Forced subtitles and the legible output
 
-Two AVFoundation behaviors matter for the CC button and the subtitle overlay:
+Three AVFoundation behaviors matter for the CC button and the subtitle overlay:
 
 - Each subtitle track comes with a "Forced" variant that only shows lines
   marked forced (usually none), and AVFoundation selects it by default when
   the system caption preference is off. `AVFoundationEngine` hides those
   variants, so subtitles read as off, not as a selected track that shows
   nothing.
+- Left alone, AVFoundation chooses the subtitle track itself, whatever was last
+  chosen here, and can change it partway through. When it ends up with no track
+  selected, the legible output goes quiet instead of reporting "no line", which
+  left the last line frozen on screen. So the engine turns that off
+  (`appliesMediaSelectionCriteriaAutomatically`), selects a track from the
+  user's last choice, and clears the line itself when the selection changes.
 - `AVPlayerItemLegibleOutput` reports a line only when it starts, so a track
   turned on partway through a line stayed blank until the next one.
   Selecting a subtitle track now seeks in place, which makes AVFoundation
@@ -506,13 +616,17 @@ view (or a small subview), not the view model.
 Sources/MediaPlayer/
 ├── App/            App entry point, menu commands, menu-bar item, Finder "Open With" handling
 ├── Downloads/      yt-dlp runner, download options, and the download manager
+├── Library/        Client for the shelf media server, and the Keychain
 ├── Models/         MediaItem, tracks/chapters, saved playlists, settings keys, remappable shortcuts
-├── Playback/       PlaybackEngine protocol + the AVFoundation and mpv implementations
+├── Playback/       PlaybackEngine protocol + the AVFoundation and mpv implementations, ffmpeg runner
+├── Subtitles/      Subtitle parsing, finding, keeping, and adding to files
 ├── ViewModels/     PlayerViewModel (facade over the active engine) and PlaybackClock
 ├── Views/
 │   ├── Player/     Video surfaces, home screen, trackpad gestures, auto-hiding overlay chrome
 │   ├── Controls/   Scrubber, volume, settings gear menu, adjustments panel, A–B loop, transport bar
-│   ├── Sidebar/    Playlist
+│   ├── Sidebar/    Playlist, library, and searchable subtitles
+│   ├── Subtitles/  Find Subtitles and Keep Subtitles sheets
+│   ├── Clips/      Export Clip sheet
 │   ├── Downloads/  Download from URL sheet and the toolbar's downloads list
 │   ├── Settings/   Settings window, including the Shortcuts pane
 │   └── Shared/     Small reusable pieces (buttons, blur material, window bridge)

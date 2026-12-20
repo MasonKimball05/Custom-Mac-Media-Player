@@ -6,7 +6,15 @@ struct MediaPlayerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var viewModel = PlayerViewModel()
     @StateObject private var downloads = DownloadManager()
+    @StateObject private var updater = Updater.shared
     @AppStorage(AppSettingsKeys.skipInterval) private var skipInterval = AppSettingsDefaults.skipInterval
+
+    init() {
+        // ffmpeg checks https certificates against Homebrew's list, which isn't there on a Mac
+        // without Homebrew, so every secure address would fail. Use the one macOS comes with.
+        // Set here, it reaches libmpv and every tool the app starts.
+        setenv("SSL_CERT_FILE", "/etc/ssl/cert.pem", 0)
+    }
 
     var body: some Scene {
         // A single window, not a WindowGroup. Every window would share this one view
@@ -63,7 +71,36 @@ struct MediaPlayerApp: App {
                 }
             }
 
+            CommandGroup(after: .appInfo) {
+                if Updater.isAvailable {
+                    Button("Check for Updates\u{2026}") { updater.check() }
+                        .disabled(!updater.canCheck)
+                }
+            }
+
+            CommandGroup(after: .newItem) {
+                Button("Export Clip\u{2026}") {
+                    NotificationCenter.default.post(name: .exportClip, object: nil)
+                }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(viewModel.currentItem == nil)
+            }
+
+            CommandGroup(after: .textEditing) {
+                Button("Search Subtitles\u{2026}") {
+                    NotificationCenter.default.post(name: .searchSubtitles, object: nil)
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(viewModel.currentItem == nil)
+            }
+
             CommandGroup(after: .toolbar) {
+                Button("Find Subtitles Online\u{2026}") {
+                    NotificationCenter.default.post(name: .findSubtitles, object: nil)
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(viewModel.currentItem == nil)
+
                 Button("Media Info") {
                     NotificationCenter.default.post(name: .showMediaInfo, object: nil)
                 }
@@ -215,9 +252,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let activeCount = DownloadManager.current?.jobs.filter(\.isActive).count ?? 0
         guard activeCount > 0 else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = activeCount == 1 ? "A download is in progress." : "\(activeCount) downloads are in progress."
-        alert.informativeText = "Quitting stops them, and what's been downloaded so far is discarded."
-        alert.addButton(withTitle: "Keep Downloading")
+        alert.messageText = activeCount == 1 ? "A transfer is in progress." : "\(activeCount) transfers are in progress."
+        alert.informativeText = "Quitting stops downloads and files being sent to your library, and discards what\u{2019}s done so far."
+        alert.addButton(withTitle: "Keep Going")
         alert.addButton(withTitle: "Quit")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }

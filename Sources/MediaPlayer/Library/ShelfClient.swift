@@ -39,6 +39,9 @@ struct ShelfListing: Codable {
 struct ShelfRoots: Codable {
     let roots: [String]
     let files: Int
+    /// The library new files are sent to. Missing when the server has uploads turned off,
+    /// or is too old to know about them.
+    let uploads: String?
 }
 
 struct ShelfLink: Codable {
@@ -56,6 +59,8 @@ enum ShelfError: LocalizedError {
     case offline
     case unauthorized
     case notFound
+    case uploadsOff
+    case alreadyThere(String)
     case server(Int)
     case badResponse
 
@@ -65,6 +70,8 @@ enum ShelfError: LocalizedError {
         case .offline: return "Can\u{2019}t reach the desktop. It may be off, asleep, or not on Tailscale."
         case .unauthorized: return "The library rejected the access token. Check it in Settings \u{2192} Library."
         case .notFound: return "That file isn\u{2019}t in the library anymore."
+        case .uploadsOff: return "The library isn\u{2019}t set up to receive files. Update shelf on the desktop and add \u{201C}uploads\u{201D} to its shelf.json."
+        case .alreadyThere(let name): return "The library already has a file named \u{201C}\(name)\u{201D}."
         case .server(let code): return "The library server returned an error (HTTP \(code))."
         case .badResponse: return "The library server sent something unexpected."
         }
@@ -146,6 +153,26 @@ final class ShelfClient: @unchecked Sendable {
         _ = try await send("POST", "api/progress", body: body)
     }
 
+    /// Sends a local file to the library folder that takes uploads. It isn't copied into
+    /// memory, so a film is fine.
+    func upload(_ file: URL, onProgress: @escaping @Sendable (Double) -> Void) async throws {
+        guard try await roots().uploads != nil else { throw ShelfError.uploadsOff }
+        var request = try urlRequest("PUT", "api/upload", query: [.init(name: "name", value: file.lastPathComponent)])
+        request.timeoutInterval = 120 // without any progress, not in total
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        do {
+            let (_, response) = try await session.upload(for: request, fromFile: file, delegate: UploadProgress(report: onProgress))
+            do {
+                try Self.check(response)
+            } catch ShelfError.server(409) {
+                throw ShelfError.alreadyThere(file.lastPathComponent)
+            }
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw Self.friendly(error)
+        }
+    }
+
     private func request<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = []) async throws -> T {
         let data = try await send(method, path, query: query)
         do {
@@ -157,44 +184,70 @@ final class ShelfClient: @unchecked Sendable {
 
     private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,
                       timeout: TimeInterval? = nil) async throws -> Data {
+        var req = try urlRequest(method, path, query: query)
+        if let timeout { req.timeoutInterval = timeout }
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        do {
+            let (data, response) = try await session.data(for: req)
+            try Self.check(response)
+            return data
+        } catch let error as URLError {
+            throw Self.friendly(error)
+        }
+    }
+
+    private func urlRequest(_ method: String, _ path: String, query: [URLQueryItem]) throws -> URLRequest {
         guard let base = baseURL, let token = Keychain.read(account: Self.keychainAccount) else {
             throw ShelfError.notConfigured
         }
         guard var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
             throw ShelfError.notConfigured
         }
-        if !query.isEmpty { components.queryItems = query }
+        if !query.isEmpty {
+            components.queryItems = query
+            // "+" is legal in a query as-is, but the server reads it as a space.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = components.url else { throw ShelfError.notConfigured }
 
         var req = URLRequest(url: url)
         req.httpMethod = method
-        if let timeout { req.timeoutInterval = timeout }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let body {
-            req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
+        return req
+    }
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch let error as URLError {
-            switch error.code {
-            case .cannotConnectToHost, .cannotFindHost, .timedOut, .notConnectedToInternet,
-                 .networkConnectionLost, .dnsLookupFailed:
-                throw ShelfError.offline
-            default:
-                throw error
-            }
+    private static func friendly(_ error: URLError) -> Error {
+        switch error.code {
+        case .cannotConnectToHost, .cannotFindHost, .timedOut, .notConnectedToInternet,
+             .networkConnectionLost, .dnsLookupFailed:
+            ShelfError.offline
+        default:
+            error
         }
+    }
+
+    private static func check(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw ShelfError.badResponse }
         switch http.statusCode {
-        case 200..<300: return data
+        case 200..<300: return
         case 401: throw ShelfError.unauthorized
         case 404: throw ShelfError.notFound
         default: throw ShelfError.server(http.statusCode)
         }
+    }
+}
+
+private final class UploadProgress: NSObject, URLSessionTaskDelegate {
+    let report: @Sendable (Double) -> Void
+    init(report: @escaping @Sendable (Double) -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        report(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
     }
 }
 

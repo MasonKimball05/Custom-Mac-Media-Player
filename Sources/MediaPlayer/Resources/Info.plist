@@ -57,7 +57,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.3.0</string>
+	<string>1.4.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -70,7 +70,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
 	<key>LSMinimumSystemVersion</key>
@@ -92,6 +92,16 @@
 	</dict>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Mason Kimball.</string>
+	<key>OpenSubtitlesAPIKey</key>
+	<string>$(OPENSUBTITLES_API_KEY)</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/MasonKimball05/Custom-Mac-Media-Player/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>Q4Bs6uOwSjmrTPWb5km3E4L6VrcoUzTyIA1fk6B6Oro=</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

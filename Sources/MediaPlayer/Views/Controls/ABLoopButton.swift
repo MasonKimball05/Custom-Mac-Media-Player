@@ -42,6 +42,11 @@ struct ABLoopButton: View {
             }
         }
         .contextMenu {
+            if viewModel.isLoopActive {
+                Button("Export Clip\u{2026}") {
+                    NotificationCenter.default.post(name: .exportClip, object: nil)
+                }
+            }
             if viewModel.loopPointA != nil {
                 Button("Clear Loop", role: .destructive) {
                     viewModel.clearLoop()

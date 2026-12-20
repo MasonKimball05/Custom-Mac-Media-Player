@@ -451,6 +451,8 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         duration = 0
         chapters = []
         currentChapterID = nil
+        loadedSubtitles = []
+        hasSavedSubtitles = false
         subtitleTranslation.reset()
         updateNowPlayingInfo()
     }
@@ -491,6 +493,8 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         loopPointB = nil
         chapters = []
         currentChapterID = nil
+        loadedSubtitles = []
+        hasSavedSubtitles = false
         subtitleTranslation.reset()
 
         // Library items (shelf://) need a fresh signed stream link first; see ShelfClient.
@@ -502,14 +506,17 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
                     // The user may have picked something else while this was loading.
                     guard let self, self.currentItemID == item.id else { return }
                     guard let streamURL = URL(string: link.url) else { throw ShelfError.badResponse }
-                    let subtitles = (link.subtitles ?? []).compactMap { URL(string: $0.url) }
+                    var subtitles: [URL] = []
+                    for subtitle in (link.subtitles ?? []).compactMap({ URL(string: $0.url) }) {
+                        subtitles.append(await RollUpCaptions.playableURL(forRemote: subtitle))
+                    }
+                    guard self.currentItemID == item.id else { return }
                     // The desktop's saved position is shared by every Mac, so it beats
                     // this Mac's own unless the caller asked for a specific spot.
                     let start = resumeAt == nil ? (link.position ?? startPosition) : startPosition
                     self.currentTime = start
                     self.startEngine(item: item, playURL: streamURL, startPosition: start,
-                                     autoPlay: autoPlay, forceMPV: !subtitles.isEmpty)
-                    subtitles.forEach { self.mpvEngine.addExternalSubtitle(url: $0) }
+                                     autoPlay: autoPlay, subtitles: subtitles)
                 } catch {
                     guard let self, self.currentItemID == item.id else { return }
                     self.isLoading = false
@@ -527,13 +534,17 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
 
     /// The URL the engine is actually playing: the file itself, or a library item's
     /// signed stream link (which differs from `item.url`, the stable shelf:// form).
-    private var playbackURL: URL?
+    private(set) var playbackURL: URL?
 
-    /// Loads `playURL` into the right engine and starts it. `forceMPV` is for library
-    /// items with subtitle files, which only the mpv engine can render.
-    private func startEngine(item: MediaItem, playURL: URL, startPosition: Double, autoPlay: Bool, forceMPV: Bool = false) {
+    /// Loads `playURL` into the right engine and starts it. `subtitles` are files that go
+    /// with it (a library item's own); ones found online for it before are added to them.
+    /// Only the mpv engine can show subtitle files, so having any decides the engine.
+    private func startEngine(item: MediaItem, playURL: URL, startPosition: Double, autoPlay: Bool, subtitles: [URL] = []) {
         playbackURL = playURL
-        let requiredEngineKind = forceMPV ? .mpv : MediaFormat.requiredEngine(for: playURL)
+        let saved = SavedSubtitles.files(for: item)
+        loadedSubtitles = subtitles + saved
+        hasSavedSubtitles = !saved.isEmpty
+        let requiredEngineKind = loadedSubtitles.isEmpty ? MediaFormat.requiredEngine(for: playURL) : .mpv
         if requiredEngineKind != activeEngineKind {
             activeEngine.stop()
         }
@@ -549,6 +560,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
         applySubtitleAppearance()
         applySubtitleRenderingMode()
         if startPosition > 0 { activeEngine.seek(to: startPosition) }
+        loadedSubtitles.forEach { mpvEngine.addExternalSubtitle(url: $0) }
         if autoPlay {
             activeEngine.play()
         } else {
@@ -795,6 +807,7 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     }
 
     func selectSubtitleTrack(id: String?) {
+        UserDefaults.standard.set(id != nil, forKey: AppSettingsKeys.subtitlesOn)
         activeEngine.selectSubtitleTrack(id: id)
         // AVFoundation's legible output just stops calling back when its track is turned off
         // or switched, rather than reporting "no line" — without this, the last translated
@@ -878,8 +891,92 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
             if wasPlaying { mpvEngine.play() } else { mpvEngine.pause() }
             isPlaying = wasPlaying
         }
-        mpvEngine.addExternalSubtitle(url: url.isFileURL ? RollUpCaptions.playableURL(for: url) : url)
-        objectWillChange.send()
+        let playable = url.isFileURL ? RollUpCaptions.playableURL(for: url) : url
+        mpvEngine.addExternalSubtitle(url: playable)
+        loadedSubtitles.append(playable)
+    }
+
+    /// Subtitle files loaded for the current item, latest last. Tracks inside the media file
+    /// aren't included.
+    @Published private(set) var loadedSubtitles: [URL] = []
+
+    /// Subtitles the user just added to a video, waiting to hear whether to keep them.
+    struct NewSubtitles: Identifiable, Equatable {
+        let item: MediaItem
+        let file: URL
+        /// Two-letter code, when known.
+        let language: String?
+        /// Something the source had to say, like how many downloads are left today.
+        var note: String?
+        var id: URL { file }
+    }
+
+    @Published var newSubtitles: NewSubtitles?
+
+    /// Shows subtitles found online for the current item, then offers to keep them.
+    func addFoundSubtitles(_ text: String, named name: String, language: String?, note: String? = nil) throws {
+        guard let item = currentItem else { return }
+        let file = try SavedSubtitles.write(text, named: name, to: URL.temporaryDirectory.appending(path: "Subtitles/Found"))
+        loadExternalSubtitle(url: file)
+        newSubtitles = NewSubtitles(item: item, file: file, language: language, note: note)
+    }
+
+    /// Shows a subtitle file the user picked, then offers to keep it.
+    func addSubtitleFile(_ url: URL) {
+        guard let item = currentItem else { return }
+        loadExternalSubtitle(url: url)
+        guard let file = loadedSubtitles.last else { return }
+        // "Film.el.srt" says its language; "Film.srt" doesn't.
+        let suffix = url.deletingPathExtension().pathExtension.lowercased()
+        newSubtitles = NewSubtitles(item: item, file: file, language: SubtitleLanguage.codes.contains(suffix) ? suffix : nil)
+    }
+
+    /// Whether the current item has subtitles that load whenever it plays here.
+    @Published private(set) var hasSavedSubtitles = false
+
+    func keepSubtitles(_ subtitles: NewSubtitles) throws {
+        let saved = try SavedSubtitles.keep(subtitles.file, for: subtitles.item)
+        replaceLoadedSubtitle(subtitles.file, with: saved)
+        if currentItemID == subtitles.item.id { hasSavedSubtitles = true }
+    }
+
+    /// They stay on screen for now, since the engine has already read them.
+    func forgetSubtitles(_ subtitles: NewSubtitles) {
+        SavedSubtitles.remove(subtitles.file, for: subtitles.item)
+        if currentItemID == subtitles.item.id { hasSavedSubtitles = !SavedSubtitles.files(for: subtitles.item).isEmpty }
+    }
+
+    /// The video file now has these subtitles in it, so a separate copy would show up twice.
+    func didEmbedSubtitles(_ subtitles: NewSubtitles) {
+        UserDefaults.standard.set(true, forKey: AppSettingsKeys.subtitlesOn)
+        forgetSubtitles(subtitles)
+        // It's a new file at the same place: access saved for the old one has to be renewed.
+        persistSession()
+        if recentFiles.contains(where: { fileIdentity(of: $0) == subtitles.item.fileIdentity }) {
+            recordRecentFile(subtitles.item)
+        }
+    }
+
+    private func replaceLoadedSubtitle(_ old: URL, with new: URL) {
+        guard let index = loadedSubtitles.firstIndex(of: old) else { return }
+        loadedSubtitles[index] = new
+    }
+
+    /// Asks again about the latest subtitles added to the current item.
+    func reviewSubtitles() {
+        guard let item = currentItem, let file = loadedSubtitles.last else { return }
+        newSubtitles = NewSubtitles(item: item, file: file, language: nil)
+    }
+
+    /// Forgets everything kept for the current item. The video keeps playing, with
+    /// subtitles off.
+    func removeSavedSubtitles() {
+        guard let item = currentItem else { return }
+        let saved = Set(SavedSubtitles.files(for: item).map(\.standardizedFileURL))
+        SavedSubtitles.removeAll(for: item)
+        loadedSubtitles.removeAll { saved.contains($0.standardizedFileURL) }
+        hasSavedSubtitles = false
+        selectSubtitleTrack(id: nil)
     }
 
     // MARK: Frame step, snapshot, info
@@ -916,6 +1013,8 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
     /// currently queued, this remembers one per *file*, keyed by URL, so reopening any
     /// previously-watched file (Open Recent, drag-drop, a different saved playlist) picks
     /// up where you left off even if it's not part of "the current queue" anymore.
+    func resumePositions() -> [String: Double] { loadFileResumePositions() }
+
     private func loadFileResumePositions() -> [String: Double] {
         guard let data = UserDefaults.standard.data(forKey: AppSettingsKeys.perFileResumePositions),
               let decoded = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
@@ -1055,6 +1154,29 @@ final class PlayerViewModel: NSObject, ObservableObject, PlaybackEngineDelegate 
             thumbnailFailures[item.fileIdentity] = Date()
         }
         return image
+    }
+
+    /// Fills in the length of every local file that hasn't been played yet (playing one
+    /// reports it). Added to the playlist a batch at a time, since each change redraws it.
+    func findMissingDurations() async {
+        var found: [MediaItem.ID: Double] = [:]
+        func apply() {
+            for index in playlist.indices where playlist[index].duration == nil {
+                playlist[index].duration = found[playlist[index].id]
+            }
+            found = [:]
+        }
+        for item in playlist where item.duration == nil && item.url.isFileURL {
+            guard !Task.isCancelled else { return }
+            let length: Double? = if MediaFormat.requiredEngine(for: item.url) == .mpv {
+                await MPVThumbnailer.shared.duration(of: item.url)
+            } else {
+                try? await AVURLAsset(url: item.url).load(.duration).seconds
+            }
+            if let length, length.isFinite, length > 0 { found[item.id] = length }
+            if found.count == 20 { apply() }
+        }
+        if !found.isEmpty { apply() }
     }
 
     /// A still frame from a local file, from whichever engine can read it.

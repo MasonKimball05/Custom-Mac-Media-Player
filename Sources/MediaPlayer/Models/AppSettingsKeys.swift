@@ -26,8 +26,11 @@ enum AppSettingsKeys {
     static let subtitleBackgroundColorHex = "subtitleBackgroundColorHex"
     static let subtitleBackgroundOpacity = "subtitleBackgroundOpacity"
     static let subtitleCodepage = "subtitleCodepage"
+    /// Whether subtitles were last switched on or off, for the next file.
+    static let subtitlesOn = "subtitlesOn"
     static let translateSubtitles = "translateSubtitles"
     static let subtitleTranslationTarget = "subtitleTranslationTarget"
+    static let subtitleSearchLanguage = "subtitleSearchLanguage"
     static let customKeyBindings = "customKeyBindings"
     static let perFileResumePositions = "perFileResumePositions"
     static let autoDoNotDisturb = "autoDoNotDisturb"
@@ -42,6 +45,7 @@ enum AppSettingsKeys {
     static let downloadAudioFormat = "downloadAudioFormat"
     static let downloadSubtitleSaving = "downloadSubtitleSaving"
     static let downloadAddsToPlaylist = "downloadAddsToPlaylist"
+    static let downloadSendsToLibrary = "downloadSendsToLibrary"
     static let downloadPlaylistSubtitleLanguages = "downloadPlaylistSubtitleLanguages"
     static let downloadPlaylistOriginalCaptions = "downloadPlaylistOriginalCaptions"
 }
@@ -66,6 +70,7 @@ enum AppSettingsDefaults {
     static let translateSubtitles = false
     /// A language identifier ("en", "el", ...), defaulting to the system language.
     static let subtitleTranslationTarget = Locale.current.language.languageCode?.identifier ?? "en"
+    static let subtitleSearchLanguage = SubtitleLanguage.systemCode
     static let autoDoNotDisturb = false
     static let focusOnShortcutName = "Focus On"
     static let focusOffShortcutName = "Focus Off"

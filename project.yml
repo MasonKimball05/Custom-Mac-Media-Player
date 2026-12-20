@@ -13,6 +13,17 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: F4P3T9JYP2
 
+# Config.xcconfig pulls in Local.xcconfig, which holds what can't be in a public repository.
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+
+packages:
+  # Updates the app from its GitHub releases. See Updater.swift.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.11.0"
+
 targets:
   MediaPlayer:
     type: application
@@ -24,15 +35,27 @@ targets:
       - path: Sources/MediaPlayer
     resources:
       - path: Sources/MediaPlayer/Resources/Assets.xcassets
+    dependencies:
+      - package: Sparkle
     info:
       path: Sources/MediaPlayer/Resources/Info.plist
       properties:
         CFBundleDisplayName: Media Player
-        CFBundleShortVersionString: "1.3.0"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.4.0"
+        CFBundleVersion: "4"
         LSMinimumSystemVersion: "26.0"
         NSHumanReadableCopyright: "Copyright © 2026 Mason Kimball."
         LSApplicationCategoryType: public.app-category.video
+        # From Local.xcconfig; empty without one. See README, "Finding subtitles online".
+        OpenSubtitlesAPIKey: $(OPENSUBTITLES_API_KEY)
+        # Updates. The feed is a file attached to each release, so "latest" always has the
+        # newest. The app only installs what's signed with the private half of this key,
+        # which is in my login keychain (scripts/release.sh uses it).
+        SUFeedURL: https://github.com/MasonKimball05/Custom-Mac-Media-Player/releases/latest/download/appcast.xml
+        SUPublicEDKey: "Q4Bs6uOwSjmrTPWb5km3E4L6VrcoUzTyIA1fk6B6Oro="
+        SUEnableAutomaticChecks: true
+        # The sandbox doesn't let the app replace itself, so Sparkle's helper does it.
+        SUEnableInstallerLauncherService: true
         # Plain HTTP only to the desktop's shelf media server over Tailscale: local
         # names like arkans-pc1, and *.ts.net MagicDNS names. Tailscale's WireGuard
         # tunnel already encrypts that traffic; everything else still needs HTTPS.
@@ -145,6 +168,10 @@ targets:
         # and yt-dlp runs inside this app's sandbox, so it needs read (and execute) access.
         com.apple.security.temporary-exception.files.absolute-path.read-only:
           - /opt/homebrew/
+        # How the app talks to Sparkle's installer, which runs outside the sandbox.
+        com.apple.security.temporary-exception.mach-lookup.global-name:
+          - com.masonkimball.MediaPlayer-spks
+          - com.masonkimball.MediaPlayer-spki
         # mpv runs its built-in scripts through LuaJIT, which generates machine code at
         # runtime. Hardened Runtime kills the process ("Code Signature Invalid") the first
         # time that code runs unless JIT is allowed. MPVEngine turns off the built-in

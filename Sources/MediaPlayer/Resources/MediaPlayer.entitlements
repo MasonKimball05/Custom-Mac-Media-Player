@@ -20,5 +20,10 @@
 	<array>
 		<string>/opt/homebrew/</string>
 	</array>
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>com.masonkimball.MediaPlayer-spks</string>
+		<string>com.masonkimball.MediaPlayer-spki</string>
+	</array>
 </dict>
 </plist>

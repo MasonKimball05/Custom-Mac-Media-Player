@@ -11,6 +11,9 @@ struct ContentView: View {
     @State private var showingNetworkStreamSheet = false
     @State private var showingMediaInfoSheet = false
     @State private var showingDownloadSheet = false
+    @State private var showingSubtitleFinder = false
+    @State private var subtitlesToKeep: PlayerViewModel.NewSubtitles?
+    @State private var showingClipExport = false
     /// Owned here (not by PlayerContainerView) because hiding the window's toolbar —
     /// which is where the sidebar toggle lives — needs to react to it too.
     @State private var controlsVisible = true
@@ -26,7 +29,7 @@ struct ContentView: View {
     // width jump) blew the sidebar up along with it. A fixed width sidesteps that
     // entirely, and — as a bound @AppStorage value — persists across resizes and launches
     // the same way playback position already does.
-    @AppStorage("sidebarWidth") private var sidebarWidth: Double = 240
+    @AppStorage("sidebarWidth") private var sidebarWidth: Double = 280
     private let sidebarWidthRange: ClosedRange<CGFloat> = 180...420
 
     @State private var keyEventMonitor: Any?
@@ -127,6 +130,16 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .downloadFromURL)) { _ in
             showingDownloadSheet = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .findSubtitles)) { _ in
+            showingSubtitleFinder = viewModel.currentItem != nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .searchSubtitles)) { _ in
+            UserDefaults.standard.set(SidebarContainerView.Tab.transcript.rawValue, forKey: SidebarContainerView.tabKey)
+            withAnimation(.easeInOut(duration: 0.18)) { showSidebar = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .exportClip)) { _ in
+            showingClipExport = viewModel.currentItem != nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: .showMediaInfo)) { _ in
             showingMediaInfoSheet = true
         }
@@ -141,6 +154,19 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingDownloadSheet) {
             DownloadFromURLView(downloads: downloads)
+        }
+        .sheet(isPresented: $showingSubtitleFinder, onDismiss: { subtitlesToKeep = viewModel.newSubtitles }) {
+            SubtitleFinderView(viewModel: viewModel)
+        }
+        .sheet(item: $subtitlesToKeep, onDismiss: { viewModel.newSubtitles = nil }) { subtitles in
+            KeepSubtitlesView(subtitles: subtitles, viewModel: viewModel)
+        }
+        // From the finder, this waits for its sheet to close (onDismiss above).
+        .onChange(of: viewModel.newSubtitles) { _, subtitles in
+            if !showingSubtitleFinder, let subtitles { subtitlesToKeep = subtitles }
+        }
+        .sheet(isPresented: $showingClipExport) {
+            ClipExportView(viewModel: viewModel)
         }
         .frame(minWidth: 720, minHeight: 420)
         // SwiftUI's .onKeyPress only fires on a *focused* view, and getting a plain
@@ -331,6 +357,9 @@ extension Notification.Name {
     static let openMediaFolder = Notification.Name("openMediaFolder")
     static let openNetworkStream = Notification.Name("openNetworkStream")
     static let downloadFromURL = Notification.Name("downloadFromURL")
+    static let findSubtitles = Notification.Name("findSubtitles")
+    static let searchSubtitles = Notification.Name("searchSubtitles")
+    static let exportClip = Notification.Name("exportClip")
     static let showMediaInfo = Notification.Name("showMediaInfo")
     static let saveSnapshot = Notification.Name("saveSnapshot")
 }

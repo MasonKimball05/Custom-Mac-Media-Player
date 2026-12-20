@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
 
-/// Runs yt-dlp downloads and tracks them for the toolbar's Downloads popover.
+/// Runs yt-dlp downloads, and files being sent to the desktop's library, and tracks both for
+/// the toolbar's Downloads popover.
 ///
 /// yt-dlp writes into a scratch folder inside the app's container, not straight into the
 /// destination. The app's access to the user's chosen folder is a security-scoped grant
@@ -17,6 +18,8 @@ final class DownloadManager: ObservableObject {
             case queued
             case running
             case finished(mediaFile: URL?, files: [URL])
+            /// Everything in the job reached the library.
+            case sent
             case failed(String)
             case cancelled
         }
@@ -38,7 +41,7 @@ final class DownloadManager: ObservableObject {
         var isActive: Bool {
             switch state {
             case .queued, .running: true
-            case .finished, .failed, .cancelled: false
+            case .finished, .sent, .failed, .cancelled: false
             }
         }
     }
@@ -56,6 +59,7 @@ final class DownloadManager: ObservableObject {
         let info: RemoteMediaInfo
         let options: DownloadOptions
         let addToPlaylist: Bool
+        let sendToLibrary: Bool
         let destination: URL
     }
 
@@ -65,6 +69,7 @@ final class DownloadManager: ObservableObject {
     private var pending: [PendingDownload] = []
     private var processes: [Job.ID: Process] = [:]
     private var cancelledJobs: Set<Job.ID> = []
+    private var uploads: [Job.ID: Task<Void, Never>] = [:]
     private var accessedFolder: URL?
 
     var hasRunningJobs: Bool { jobs.contains(where: \.isActive) }
@@ -141,18 +146,18 @@ final class DownloadManager: ObservableObject {
 
     // MARK: Jobs
 
-    func startDownload(info: RemoteMediaInfo, options: DownloadOptions, addToPlaylist: Bool) {
-        startDownloads([info], options: options, addToPlaylist: addToPlaylist)
+    func startDownload(info: RemoteMediaInfo, options: DownloadOptions, addToPlaylist: Bool, sendToLibrary: Bool) {
+        startDownloads([info], options: options, addToPlaylist: addToPlaylist, sendToLibrary: sendToLibrary)
     }
 
     /// Queues one download per video, in order; they start as slots free up.
-    func startDownloads(_ videos: [RemoteMediaInfo], options: DownloadOptions, addToPlaylist: Bool) {
+    func startDownloads(_ videos: [RemoteMediaInfo], options: DownloadOptions, addToPlaylist: Bool, sendToLibrary: Bool) {
         guard let destination = destinationFolder, !videos.isEmpty else { return }
         let newJobs = videos.map { Job(title: $0.title, thumbnailURL: $0.thumbnailURL) }
         jobs.insert(contentsOf: newJobs, at: 0)
         for (job, info) in zip(newJobs, videos) {
             pending.append(PendingDownload(jobID: job.id, info: info, options: options,
-                                           addToPlaylist: addToPlaylist, destination: destination))
+                                           addToPlaylist: addToPlaylist, sendToLibrary: sendToLibrary, destination: destination))
         }
         startQueuedDownloads()
     }
@@ -164,7 +169,7 @@ final class DownloadManager: ObservableObject {
     }
 
     private func launch(_ download: PendingDownload) {
-        let (info, options, addToPlaylist, destination) = (download.info, download.options, download.addToPlaylist, download.destination)
+        let (info, options) = (download.info, download.options)
         let jobID = download.jobID
         update(jobID) { job in
             job.state = .running
@@ -203,8 +208,7 @@ final class DownloadManager: ObservableObject {
             let status = process.terminationStatus
             let message = YTDLP.errorMessage(from: String(decoding: errorOutput.contents.1, as: UTF8.self))
             Task { @MainActor in
-                self?.finish(jobID, status: status, errorMessage: message, workDirectory: workDirectory,
-                             destination: destination, options: options, addToPlaylist: addToPlaylist)
+                self?.finish(download, status: status, errorMessage: message, workDirectory: workDirectory)
             }
         }
 
@@ -217,7 +221,40 @@ final class DownloadManager: ObservableObject {
         }
     }
 
+    // MARK: Sending to the library
+
+    /// Copies files to the desktop's library, as a job of its own. The files here stay.
+    func sendToLibrary(_ files: [URL], title: String, thumbnailURL: URL? = nil) {
+        guard !files.isEmpty else { return }
+        var job = Job(title: title, thumbnailURL: thumbnailURL)
+        job.state = .running
+        job.stage = "Sending to library"
+        jobs.insert(job, at: 0)
+        let id = job.id
+        uploads[id] = Task {
+            defer { uploads[id] = nil }
+            do {
+                for (index, file) in files.enumerated() {
+                    try await ShelfClient.shared.upload(file) { fraction in
+                        Task { @MainActor in
+                            self.update(id) { if $0.isRunning { $0.fraction = (Double(index) + fraction) / Double(files.count) } }
+                        }
+                    }
+                }
+                update(id) { $0.state = .sent }
+            } catch is CancellationError {
+                update(id) { $0.state = .cancelled }
+            } catch {
+                update(id) { $0.state = .failed(error.localizedDescription) }
+            }
+        }
+    }
+
     func cancel(_ id: Job.ID) {
+        if let upload = uploads[id] {
+            upload.cancel()
+            return
+        }
         if let index = pending.firstIndex(where: { $0.jobID == id }) {
             pending.remove(at: index)
             update(id) { $0.state = .cancelled }
@@ -246,6 +283,7 @@ final class DownloadManager: ObservableObject {
 
     private func terminateAll() {
         pending.removeAll()
+        uploads.values.forEach { $0.cancel() }
         for process in processes.values where process.isRunning {
             process.terminate()
         }
@@ -278,8 +316,8 @@ final class DownloadManager: ObservableObject {
         }
     }
 
-    private func finish(_ id: Job.ID, status: Int32, errorMessage: String?, workDirectory: URL,
-                        destination: URL, options: DownloadOptions, addToPlaylist: Bool) {
+    private func finish(_ download: PendingDownload, status: Int32, errorMessage: String?, workDirectory: URL) {
+        let (id, destination) = (download.jobID, download.destination)
         processes[id] = nil
         defer {
             try? FileManager.default.removeItem(at: workDirectory)
@@ -296,14 +334,17 @@ final class DownloadManager: ObservableObject {
         }
 
         do {
-            let files = try moveResults(from: workDirectory, to: destination, keepSubtitleFiles: options.keepsSubtitleFiles)
+            let files = try moveResults(from: workDirectory, to: destination, keepSubtitleFiles: download.options.keepsSubtitleFiles)
             let mediaFile = files.first(where: MediaFormat.isSupportedFile)
             update(id) { job in
                 job.state = .finished(mediaFile: mediaFile, files: files)
                 job.fraction = 1
             }
-            if addToPlaylist, let mediaFile {
+            if download.addToPlaylist, let mediaFile {
                 onAddToPlaylist?(mediaFile)
+            }
+            if download.sendToLibrary {
+                sendToLibrary(files, title: download.info.title, thumbnailURL: download.info.thumbnailURL)
             }
         } catch {
             update(id) { $0.state = .failed("Downloaded, but couldn't save to \u{201C}\(destination.lastPathComponent)\u{201D}: \(error.localizedDescription)") }

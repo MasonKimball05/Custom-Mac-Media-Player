@@ -20,184 +20,122 @@ struct PlaylistSidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Menu {
-                    Section("Saved Playlists") {
-                        if viewModel.savedPlaylists.isEmpty {
-                            Text("No saved playlists yet")
-                        }
-                        ForEach(viewModel.savedPlaylists) { saved in
-                            Button {
-                                viewModel.loadSavedPlaylist(id: saved.id)
-                            } label: {
-                                if saved.id == viewModel.activeSavedPlaylistID {
-                                    Label(saved.name, systemImage: "checkmark")
-                                } else {
-                                    Text(saved.name)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Menu {
+                        Section("Saved Playlists") {
+                            if viewModel.savedPlaylists.isEmpty {
+                                Text("No saved playlists yet")
+                            }
+                            ForEach(viewModel.savedPlaylists) { saved in
+                                Button {
+                                    viewModel.loadSavedPlaylist(id: saved.id)
+                                } label: {
+                                    if saved.id == viewModel.activeSavedPlaylistID {
+                                        Label(saved.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(saved.name)
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Divider()
+                        Divider()
 
-                    Button("New Playlist") {
-                        viewModel.startNewPlaylist()
-                    }
-                    Button("Save Playlist As\u{2026}") {
-                        showingSaveAsSheet = true
-                    }
-                    .disabled(viewModel.playlist.isEmpty)
-
-                    if let activeID = viewModel.activeSavedPlaylistID,
-                       viewModel.savedPlaylists.contains(where: { $0.id == activeID }) {
-                        Button("Rename\u{2026}") {
-                            showingRenameSheet = true
+                        Button("New Playlist") {
+                            viewModel.startNewPlaylist()
                         }
-                    }
-
-                    if let activeID = viewModel.activeSavedPlaylistID,
-                       let active = viewModel.savedPlaylists.first(where: { $0.id == activeID }) {
-                        Button("Delete \u{201C}\(active.name)\u{201D}", role: .destructive) {
-                            viewModel.deleteSavedPlaylist(id: activeID)
+                        Button("Save Playlist As\u{2026}") {
+                            showingSaveAsSheet = true
                         }
-                    }
+                        .disabled(viewModel.playlist.isEmpty)
 
-                    Divider()
+                        if let activeID = viewModel.activeSavedPlaylistID,
+                           viewModel.savedPlaylists.contains(where: { $0.id == activeID }) {
+                            Button("Rename\u{2026}") {
+                                showingRenameSheet = true
+                            }
+                        }
 
-                    Button(viewModel.duplicateCount > 0
-                           ? "Remove \(viewModel.duplicateCount) Duplicate\(viewModel.duplicateCount == 1 ? "" : "s")"
-                           : "Remove Duplicates") {
-                        viewModel.removeDuplicates()
-                        selection.removeAll()
-                    }
-                    .disabled(viewModel.duplicateCount == 0)
+                        if let activeID = viewModel.activeSavedPlaylistID,
+                           let active = viewModel.savedPlaylists.first(where: { $0.id == activeID }) {
+                            Button("Delete \u{201C}\(active.name)\u{201D}", role: .destructive) {
+                                viewModel.deleteSavedPlaylist(id: activeID)
+                            }
+                        }
 
-                    Divider()
+                        Divider()
 
-                    Button("Export to M3U\u{2026}") {
-                        exportPlaylist()
+                        Button(viewModel.duplicateCount > 0
+                               ? "Remove \(viewModel.duplicateCount) Duplicate\(viewModel.duplicateCount == 1 ? "" : "s")"
+                               : "Remove Duplicates") {
+                            viewModel.removeDuplicates()
+                            selection.removeAll()
+                        }
+                        .disabled(viewModel.duplicateCount == 0)
+
+                        Divider()
+
+                        Button(isAllSelected ? "Deselect All" : "Select All", action: toggleSelectAll)
+                            .disabled(filteredPlaylist.isEmpty)
+                        Button("Clear Playlist\u{2026}", role: .destructive) { showingClearConfirmation = true }
+                            .disabled(viewModel.playlist.isEmpty)
+
+                        Divider()
+
+                        Button("Export to M3U\u{2026}") {
+                            exportPlaylist()
+                        }
+                        .disabled(viewModel.playlist.isEmpty)
+                        Button("Import M3U\u{2026}") {
+                            importPlaylist()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(viewModel.activePlaylistDisplayName)
+                                .font(.system(size: 17, weight: .bold))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .disabled(viewModel.playlist.isEmpty)
-                    Button("Import M3U\u{2026}") {
-                        importPlaylist()
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .help("Playlists and Options")
+
+                    if !viewModel.playlist.isEmpty {
+                        Text(summary).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(viewModel.activePlaylistDisplayName)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                    }
-                    .foregroundStyle(.secondary)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-
-                Spacer()
-
-                Button {
-                    // Toggles just the currently-visible (filtered) rows, leaving any
-                    // selection outside the filter untouched.
-                    if isAllSelected {
-                        selection.subtract(filteredPlaylist.map(\.id))
-                    } else {
-                        selection.formUnion(filteredPlaylist.map(\.id))
-                    }
-                } label: {
-                    Image(systemName: isAllSelected ? "checkmark.circle.fill" : "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(isAllSelected ? "Deselect All" : "Select All")
-                .disabled(filteredPlaylist.isEmpty)
-
-                Button {
-                    if selection.isEmpty {
-                        showingClearConfirmation = true
-                    } else {
-                        viewModel.removeItems(selection)
-                        selection.removeAll()
-                    }
-                } label: {
-                    Image(systemName: "trash")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(selection.isEmpty ? "Clear Playlist" : "Remove \(selection.count) Selected")
-                .disabled(viewModel.playlist.isEmpty)
-                .confirmationDialog(
-                    "Clear the playlist?",
-                    isPresented: $showingClearConfirmation,
-                    titleVisibility: .visible
-                ) {
-                    Button("Clear Playlist", role: .destructive) {
-                        viewModel.clearPlaylist()
-                    }
-                } message: {
-                    Text("This removes every item from the playlist and stops playback. It doesn't delete the actual files.")
-                }
-
-                Button(action: onOpenFile) {
-                    Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Add files\u{2026}")
+                Spacer(minLength: 0)
+                SidebarIconButton(systemImage: "plus", help: "Add Files\u{2026}", action: onOpenFile)
             }
             .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .confirmationDialog("Clear the playlist?", isPresented: $showingClearConfirmation, titleVisibility: .visible) {
+                Button("Clear Playlist", role: .destructive) {
+                    viewModel.clearPlaylist()
+                }
+            } message: {
+                Text("This removes every item from the playlist and stops playback. It doesn't delete the actual files.")
+            }
 
             if !viewModel.playlist.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                    TextField("Filter", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
+                SidebarSearchField(prompt: "Filter", text: $searchText)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
             }
 
             if viewModel.playlist.isEmpty {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Image(systemName: "music.note.list")
-                        .font(.system(size: 26))
-                        .foregroundStyle(.tertiary)
-                    Text("No items yet")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                    Spacer()
+                SidebarPlaceholder(systemImage: "play.rectangle.on.rectangle", message: "Drop videos or music here to start a playlist.") {
+                    Button("Add Files\u{2026}", action: onOpenFile)
                 }
-                .frame(maxWidth: .infinity)
             } else if filteredPlaylist.isEmpty {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Text("No matches for \u{201C}\(searchText)\u{201D}")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                SidebarPlaceholder(systemImage: "magnifyingglass", message: "No matches for \u{201C}\(searchText)\u{201D}") {}
             } else {
                 // `selection:` is what makes single-click actually do something (select,
                 // with the usual Cmd-click-to-toggle / Shift-click-to-extend-range), and
@@ -205,12 +143,16 @@ struct PlaylistSidebarView: View {
                 // any selected row moves the whole selected block together. Reordering is
                 // disabled while filtered, since drag offsets are only meaningful against
                 // the filtered list's own indices, not the underlying playlist's.
+                let positions = viewModel.resumePositions()
+                ScrollViewReader { proxy in
                 List(selection: $selection) {
                     ForEach(filteredPlaylist) { item in
                         PlaylistRow(
                             item: item,
                             isCurrent: item.id == viewModel.currentItemID,
                             isPlaying: viewModel.isPlaying && item.id == viewModel.currentItemID,
+                            resumePosition: positions[item.url.absoluteString],
+                            clock: viewModel.clock,
                             thumbnail: viewModel.playlistThumbnail(for:)
                         )
                         .tag(item.id)
@@ -233,6 +175,9 @@ struct PlaylistSidebarView: View {
                             viewModel.play(item: item)
                             showingHomeScreen = false
                         }
+                        if item.url.isFileURL, ShelfClient.shared.isConfigured {
+                            Button("Send to Library") { DownloadManager.current?.sendToLibrary([item.url], title: item.title) }
+                        }
                         Button("Remove", role: .destructive) {
                             viewModel.removeItems(selectedIDs)
                             selection.subtract(selectedIDs)
@@ -246,13 +191,21 @@ struct PlaylistSidebarView: View {
                     viewModel.play(item: item)
                     showingHomeScreen = false
                 }
-                .onDeleteCommand {
-                    viewModel.removeItems(selection)
-                    selection.removeAll()
+                .onDeleteCommand(perform: removeSelected)
+                .onAppear {
+                    if let id = viewModel.currentItemID { proxy.scrollTo(id, anchor: .center) }
                 }
+                .onChange(of: viewModel.currentItemID) { _, id in
+                    // Keeps up when the next item starts by itself in a long playlist.
+                    if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                }
+                }
+
+                if !selection.isEmpty { selectionBar }
             }
         }
-        .background(.ultraThinMaterial)
+        .animation(.easeOut(duration: 0.15), value: selection.isEmpty)
+        .task(id: viewModel.playlist.count) { await viewModel.findMissingDurations() }
         .sheet(isPresented: $showingSaveAsSheet) {
             SavePlaylistNameView { name in
                 viewModel.saveCurrentPlaylist(as: name)
@@ -266,6 +219,46 @@ struct PlaylistSidebarView: View {
                 }
             }
         }
+    }
+
+    /// Only there while something's selected, instead of a trash button that's always there.
+    private var selectionBar: some View {
+        HStack {
+            Text("\(selection.count) selected").font(.system(size: 12)).foregroundStyle(.secondary)
+            Spacer()
+            Button("Remove", role: .destructive, action: removeSelected)
+            Button("Deselect") { selection.removeAll() }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func removeSelected() {
+        viewModel.removeItems(selection)
+        selection.removeAll()
+    }
+
+    /// Just the currently-visible (filtered) rows, leaving any selection outside the filter
+    /// untouched.
+    private func toggleSelectAll() {
+        if isAllSelected {
+            selection.subtract(filteredPlaylist.map(\.id))
+        } else {
+            selection.formUnion(filteredPlaylist.map(\.id))
+        }
+    }
+
+    /// "7 items · 42 min", leaving out the time until every length is known.
+    private var summary: String {
+        let items = viewModel.playlist
+        let count = "\(items.count) item\(items.count == 1 ? "" : "s")"
+        let lengths = items.compactMap(\.duration)
+        guard lengths.count == items.count else { return count }
+        let time = Duration.seconds(lengths.reduce(0, +)).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated, maximumUnitCount: 2))
+        return "\(count) \u{00B7} \(time)"
     }
 
     private var isAllSelected: Bool {
@@ -303,76 +296,24 @@ private struct PlaylistRow: View {
     let item: MediaItem
     let isCurrent: Bool
     let isPlaying: Bool
+    let resumePosition: Double?
+    let clock: PlaybackClock
     let thumbnail: (MediaItem) async -> CGImage?
 
     @State private var image: CGImage?
 
     var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                if let image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 50, height: 28)
-                        .overlay(Color.black.opacity(isPlaying ? 0.45 : 0))
-                } else {
-                    Rectangle()
-                        .fill(isCurrent ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.06))
-                    if !isPlaying {
-                        Image(systemName: item.isVideo ? "film" : "music.note")
-                            .font(.system(size: 12))
-                            .foregroundStyle(isCurrent ? Color.accentColor : .secondary)
-                    }
-                }
-                if isPlaying {
-                    EqualizerGlyph()
-                }
-            }
-            .frame(width: 50, height: 28)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay {
-                if isCurrent, image != nil {
-                    RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: 1.5)
-                }
-            }
-            .task(id: item.id) { image = await thumbnail(item) }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.system(size: 12.5, weight: isCurrent ? .semibold : .regular))
-                    .lineLimit(1)
-                if let duration = item.duration {
-                    Text(TimeFormatter.string(from: duration))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 3)
+        SidebarMediaRow(
+            title: item.title, detail: detail, isVideo: item.isVideo, duration: item.duration,
+            watched: item.duration.flatMap { length in length > 0 ? resumePosition.map { $0 / length } : nil },
+            isCurrent: isCurrent, isPlaying: isPlaying, clock: isCurrent ? clock : nil,
+            image: image.map { Image(decorative: $0, scale: 1) }
+        )
+        .task(id: item.id) { image = await thumbnail(item) }
     }
-}
 
-/// Tiny animated bars, the classic "now playing" indicator.
-private struct EqualizerGlyph: View {
-    @State private var animate = false
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<3) { i in
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: 2.5, height: animate ? CGFloat.random(in: 5...14) : 5)
-                    .animation(
-                        .easeInOut(duration: 0.4)
-                        .repeatForever(autoreverses: true)
-                        .delay(Double(i) * 0.12),
-                        value: animate
-                    )
-            }
-        }
-        .frame(height: 14)
-        .onAppear { animate = true }
+    private var detail: String? {
+        if isCurrent { return isPlaying ? "Now playing" : "Paused" }
+        return resumePosition.map { "Resume at \(TimeFormatter.string(from: $0))" }
     }
 }

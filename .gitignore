@@ -6,3 +6,9 @@ DerivedData/
 
 # macOS
 .DS_Store
+
+# scripts/release.sh output
+build/
+
+# The app's OpenSubtitles API key (see Config.xcconfig)
+Local.xcconfig

@@ -24,7 +24,6 @@ struct LibrarySidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
             content
         }
         .task { await loadRoots() }
@@ -34,53 +33,72 @@ struct LibrarySidebarView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                if roots.count > 1 {
-                    Picker("Library", selection: $root) {
-                        ForEach(roots, id: \.self) { Text($0).tag($0) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if roots.count > 1 {
+                        Menu {
+                            ForEach(roots, id: \.self) { name in
+                                Button { switchRoot(to: name) } label: {
+                                    if name == root { Label(name, systemImage: "checkmark") } else { Text(name) }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                title
+                                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .help("Switch Library")
+                    } else {
+                        title
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .onChange(of: root) { _, _ in
-                        path = []
-                        Task { await browse() }
-                    }
-                } else {
-                    Text(root.isEmpty ? "Library" : root).font(.headline)
+                    Text("On your desktop").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button {
+                Spacer(minLength: 0)
+                SidebarIconButton(systemImage: "arrow.clockwise", help: "Refresh") {
                     Task { roots.isEmpty ? await loadRoots() : await browse() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
                 }
-                .buttonStyle(.borderless)
-                .help("Refresh")
             }
+            .padding(.horizontal, 2)
+
+            SidebarSearchField(prompt: "Search library", text: $searchText)
+                .disabled(roots.isEmpty)
 
             if !path.isEmpty && !isSearching {
-                HStack(spacing: 4) {
-                    Button {
-                        path.removeLast()
-                        Task { await browse() }
-                    } label: {
-                        Image(systemName: "chevron.left")
+                Button {
+                    path.removeLast()
+                    Task { await browse() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold))
+                        Text(path.joined(separator: " \u{203A} ")).lineLimit(1).truncationMode(.head)
                     }
-                    .buttonStyle(.borderless)
-                    Text(path.joined(separator: " \u{203A} "))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Back")
             }
-
-            TextField("Search library", text: $searchText)
-                .textFieldStyle(.roundedBorder)
-                .disabled(roots.isEmpty)
         }
-        .padding(10)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+
+    private var title: some View {
+        Text(root.isEmpty ? "Library" : root).font(.system(size: 17, weight: .bold)).lineLimit(1)
+    }
+
+    private func switchRoot(to name: String) {
+        root = name
+        path = []
+        Task { await browse() }
     }
 
     // MARK: Content
@@ -101,7 +119,17 @@ struct LibrarySidebarView: View {
                     ForEach(searchResults) { fileRow($0, showPath: true) }
                 } else if let listing {
                     ForEach(listing.dirs, id: \.self) { dir in
-                        Label(dir, systemImage: "folder")
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 34, height: 30)
+                                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                            Text(dir).font(.system(size: 12.5, weight: .medium)).lineLimit(2)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 2)
                             .tag("dir:" + dir)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { open(dir) }
@@ -114,22 +142,13 @@ struct LibrarySidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
         }
     }
 
     private func fileRow(_ file: ShelfFile, showPath: Bool) -> some View {
-        HStack(spacing: 8) {
-            ShelfThumbnailView(file: file)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.name)
-                    .lineLimit(1)
-                Text(caption(for: file, showPath: showPath))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
+        ShelfFileRow(file: file, detail: caption(for: file, showPath: showPath),
+                     isCurrent: isCurrent(file), isPlaying: isCurrent(file) && viewModel.isPlaying, clock: viewModel.clock)
         .tag("file:" + file.id)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { play(file) }
@@ -140,36 +159,28 @@ struct LibrarySidebarView: View {
         .help(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
     }
 
-    private func caption(for file: ShelfFile, showPath: Bool) -> String {
-        let base = showPath ? "\(file.root)/\(file.path)" : ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
-        guard let position = file.position, position > 0 else { return base }
-        return "\(base) \u{00B7} resume at \(Self.timestamp(position))"
+    private func isCurrent(_ file: ShelfFile) -> Bool {
+        viewModel.currentItem.flatMap { ShelfClient.fileID(of: $0.url) } == file.id
     }
 
-    private static func timestamp(_ seconds: Double) -> String {
-        let s = Int(seconds)
-        return s >= 3600
-            ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-            : String(format: "%d:%02d", s / 60, s % 60)
+    private func caption(for file: ShelfFile, showPath: Bool) -> String {
+        if isCurrent(file) { return viewModel.isPlaying ? "Now playing" : "Paused" }
+        if showPath { return "\(file.root)/\(file.path)" }
+        if let position = file.position, position > 0 { return "Resume at \(TimeFormatter.string(from: position))" }
+        return ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)
     }
 
     private func unavailable(_ message: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: ShelfClient.shared.isConfigured ? "desktopcomputer.trianglebadge.exclamationmark" : "externaldrive.connected.to.line.below")
-                .font(.system(size: 28))
-                .foregroundStyle(.secondary)
-            Text(message)
-                .font(.callout)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+        SidebarPlaceholder(
+            systemImage: ShelfClient.shared.isConfigured ? "desktopcomputer.trianglebadge.exclamationmark" : "externaldrive.connected.to.line.below",
+            message: message
+        ) {
             if ShelfClient.shared.isConfigured {
                 Button("Try Again") { Task { await loadRoots() } }
             } else {
                 SettingsLink { Text("Open Settings") }
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: Actions
@@ -226,36 +237,21 @@ struct LibrarySidebarView: View {
     }
 }
 
-/// A library file's poster frame (or a film/music icon until there is one), with a
-/// bar along the bottom showing how much of it has been watched.
-private struct ShelfThumbnailView: View {
+/// A library file, with its poster frame from the desktop once there is one.
+private struct ShelfFileRow: View {
     let file: ShelfFile
+    let detail: String
+    let isCurrent: Bool
+    let isPlaying: Bool
+    let clock: PlaybackClock
     @State private var image: NSImage?
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4).fill(.quaternary)
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: file.isVideo ? "film" : "music.note")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: 64, height: 36)
-        .overlay(alignment: .bottomLeading) {
-            if let fraction = file.watchedFraction {
-                GeometryReader { geo in
-                    Rectangle()
-                        .fill(Color.accentColor)
-                        .frame(width: geo.size.width * fraction, height: 3)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        SidebarMediaRow(
+            title: (file.name as NSString).deletingPathExtension, detail: detail, isVideo: file.isVideo, duration: file.duration,
+            watched: file.watchedFraction, isCurrent: isCurrent, isPlaying: isPlaying, clock: isCurrent ? clock : nil,
+            image: image.map { Image(nsImage: $0) }
+        )
         .task(id: file.id) {
             guard file.isVideo else { return }
             image = ShelfThumbnails.shared.cached(file.id)

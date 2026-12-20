@@ -7,20 +7,18 @@ import Foundation
 enum YTDLP {
     static let homebrewBin = URL(fileURLWithPath: "/opt/homebrew/bin")
     static let executableURL = homebrewBin.appendingPathComponent("yt-dlp")
-    static let ffmpegURL = homebrewBin.appendingPathComponent("ffmpeg")
 
     static var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: executableURL.path) }
-    static var isFFmpegInstalled: Bool { FileManager.default.isExecutableFile(atPath: ffmpegURL.path) }
 
     /// A launch-ready process. PATH is set explicitly: an app started from Finder gets a
-    /// minimal PATH, and yt-dlp looks there for ffmpeg and for the JavaScript runtime
-    /// (deno) it needs to get past YouTube's player challenges.
+    /// minimal PATH, and yt-dlp looks there for the JavaScript runtime (deno) it needs to
+    /// get past YouTube's player challenges.
     static func makeProcess(arguments: [String]) -> Process {
         let process = Process()
         process.executableURL = executableURL
         // --ignore-config: the user's own yt-dlp config (if any) shouldn't change what the
         // options sheet promised. It isn't readable from the sandbox anyway.
-        process.arguments = ["--ignore-config", "--no-playlist"] + arguments
+        process.arguments = ["--ignore-config", "--no-playlist", "--ffmpeg-location", FFmpeg.folder.path] + arguments
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = "\(homebrewBin.path):/usr/bin:/bin:/usr/sbin:/sbin"
         environment["PYTHONUNBUFFERED"] = "1"
@@ -69,6 +67,30 @@ enum YTDLP {
             return .playlist(playlist)
         }
         return .video(RemoteMediaInfo(json: json, sourceURL: url))
+    }
+
+    /// One subtitle track of a video, as SRT text, without downloading the video.
+    static func subtitleText(_ subtitle: RemoteMediaInfo.Subtitle, from url: String) async throws -> String {
+        guard isInstalled else { throw FetchError.notInstalled }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SubtitleDownload-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let process = makeProcess(arguments: [
+            "--skip-download", subtitle.isAutomatic ? "--write-auto-subs" : "--write-subs",
+            "--sub-langs", NSRegularExpression.escapedPattern(for: subtitle.code),
+            "--sub-format", "srt/vtt/best", "--convert-subs", "srt",
+            "-P", folder.path, "-o", "subtitle.%(ext)s", "--", url,
+        ])
+        let (status, _, errorOutput) = try await run(process)
+        let file = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == "srt" }
+        guard status == 0, let file else {
+            let message = errorMessage(from: errorOutput)
+            if message?.contains("429") == true {
+                throw FetchError.failed("YouTube is limiting subtitle downloads right now, which is common for translated captions. Try again in a few hours.")
+            }
+            throw FetchError.failed(message ?? "yt-dlp couldn\u{2019}t download those subtitles.")
+        }
+        return try String(contentsOf: file, encoding: .utf8)
     }
 
     /// The installed yt-dlp's version ("2026.08.19"), or nil if it isn't installed or

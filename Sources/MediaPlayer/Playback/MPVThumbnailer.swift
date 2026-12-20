@@ -38,6 +38,20 @@ final class MPVThumbnailer: @unchecked Sendable {
         }
     }
 
+    /// How long a local file is, in seconds.
+    func duration(of url: URL) async -> Double? {
+        guard url.isFileURL else { return nil }
+        return await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                // Loading the file is the slow part, and a thumbnail is usually next anyway.
+                var seconds = 0.0
+                if loadedPath != url.path { _ = frame(path: url.path, at: 0, maxWidth: 16) }
+                let isKnown = handle.map { mpv_get_property($0, "duration", MPV_FORMAT_DOUBLE, &seconds) >= 0 } ?? false
+                continuation.resume(returning: isKnown && loadedPath == url.path ? seconds : nil)
+            }
+        }
+    }
+
     // MARK: On `queue`
 
     private func frame(path: String, at seconds: Double, maxWidth: Int) -> CGImage? {
@@ -92,6 +106,10 @@ final class MPVThumbnailer: @unchecked Sendable {
             guard let next = mpv_wait_event(handle, deadline.timeIntervalSinceNow)?.pointee else { return false }
             if next.event_id == event { return true }
             if next.event_id == MPV_EVENT_END_FILE {
+                // Loading a file first ends the one before it ("stop"), and a playlist or
+                // link file ends by pointing at another ("redirect"). Neither is a failure.
+                let reason = next.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee.reason
+                if reason == MPV_END_FILE_REASON_STOP || reason == MPV_END_FILE_REASON_REDIRECT { continue }
                 loadedPath = nil
                 return false
             }

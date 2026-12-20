@@ -122,6 +122,7 @@ private struct DownloadOptionsForm: View {
     @AppStorage(AppSettingsKeys.downloadAudioFormat) private var audioFormat = DownloadOptions.AudioFormat.m4a
     @AppStorage(AppSettingsKeys.downloadSubtitleSaving) private var subtitleSaving = DownloadOptions.SubtitleSaving.separateFiles
     @AppStorage(AppSettingsKeys.downloadAddsToPlaylist) private var addToPlaylist = true
+    @AppStorage(AppSettingsKeys.downloadSendsToLibrary) private var sendToLibrary = false
 
     /// 0 means the best available.
     @State private var maxHeight = 0
@@ -141,7 +142,7 @@ private struct DownloadOptionsForm: View {
                     hasVideo: info.hasVideo, qualities: .known(all: info.videoHeights, h264: info.h264Heights)
                 )
                 subtitleSection
-                SaveToSection(downloads: downloads, addToPlaylist: $addToPlaylist)
+                SaveToSection(downloads: downloads, addToPlaylist: $addToPlaylist, sendToLibrary: $sendToLibrary)
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
@@ -229,7 +230,8 @@ private struct DownloadOptionsForm: View {
         options.audioFormat = audioFormat
         options.subtitles = selectedSubtitles
         options.subtitleSaving = subtitleSaving
-        downloads.startDownload(info: info, options: options, addToPlaylist: addToPlaylist)
+        downloads.startDownload(info: info, options: options, addToPlaylist: addToPlaylist,
+                                 sendToLibrary: sendToLibrary && ShelfClient.shared.isConfigured)
         onStarted()
     }
 }
@@ -251,6 +253,7 @@ private struct PlaylistDownloadForm: View {
     @AppStorage(AppSettingsKeys.downloadAudioFormat) private var audioFormat = DownloadOptions.AudioFormat.m4a
     @AppStorage(AppSettingsKeys.downloadSubtitleSaving) private var subtitleSaving = DownloadOptions.SubtitleSaving.separateFiles
     @AppStorage(AppSettingsKeys.downloadAddsToPlaylist) private var addToPlaylist = true
+    @AppStorage(AppSettingsKeys.downloadSendsToLibrary) private var sendToLibrary = false
     @AppStorage(AppSettingsKeys.downloadPlaylistSubtitleLanguages) private var subtitleLanguages = ""
     @AppStorage(AppSettingsKeys.downloadPlaylistOriginalCaptions) private var includesOriginalCaptions = false
 
@@ -301,7 +304,7 @@ private struct PlaylistDownloadForm: View {
                     }
                 }
 
-                SaveToSection(downloads: downloads, addToPlaylist: $addToPlaylist)
+                SaveToSection(downloads: downloads, addToPlaylist: $addToPlaylist, sendToLibrary: $sendToLibrary)
 
                 // Last, so a long playlist doesn't push the options out of reach.
                 Section {
@@ -379,7 +382,8 @@ private struct PlaylistDownloadForm: View {
         options.includesOriginalLanguageCaptions = includesOriginalCaptions
         options.subtitleSaving = subtitleSaving
         let videos = playlist.entries.indices.filter(selected.contains).map { playlist.entries[$0] }
-        downloads.startDownloads(videos, options: options, addToPlaylist: addToPlaylist)
+        downloads.startDownloads(videos, options: options, addToPlaylist: addToPlaylist,
+                                 sendToLibrary: sendToLibrary && ShelfClient.shared.isConfigured)
         onStarted()
     }
 }
@@ -513,6 +517,7 @@ private struct SubtitleSavingPicker: View {
 private struct SaveToSection: View {
     @ObservedObject var downloads: DownloadManager
     @Binding var addToPlaylist: Bool
+    @Binding var sendToLibrary: Bool
 
     var body: some View {
         Section("Save To") {
@@ -530,6 +535,9 @@ private struct SaveToSection: View {
                 }
             }
             Toggle("Add to playlist when finished", isOn: $addToPlaylist)
+            if ShelfClient.shared.isConfigured {
+                Toggle("Send a copy to my library when finished", isOn: $sendToLibrary)
+            }
         }
     }
 }

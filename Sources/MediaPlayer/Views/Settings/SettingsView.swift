@@ -21,13 +21,18 @@ struct SettingsView: View {
             LibrarySettingsView()
                 .tabItem { Label("Library", systemImage: "externaldrive.connected.to.line.below") }
                 .tag(3)
+
+            SubtitleSettingsView()
+                .tabItem { Label("Subtitles", systemImage: "captions.bubble") }
+                .tag(4)
         }
-        .frame(width: 420)
+        .frame(width: 460)
         .scenePadding()
     }
 }
 
 private struct GeneralSettingsView: View {
+    @ObservedObject private var updater = Updater.shared
     @AppStorage(AppSettingsKeys.skipInterval) private var skipInterval = AppSettingsDefaults.skipInterval
     @AppStorage(AppSettingsKeys.autoHideControlsDelay) private var autoHideDelay = AppSettingsDefaults.autoHideControlsDelay
     @AppStorage(AppSettingsKeys.autoAdvancePlaylist) private var autoAdvance = AppSettingsDefaults.autoAdvancePlaylist
@@ -88,6 +93,14 @@ private struct GeneralSettingsView: View {
                 }
             } header: {
                 Text("Focus / Do Not Disturb")
+            }
+
+            if Updater.isAvailable {
+                Section("Updates") {
+                    Toggle("Check for updates every day", isOn: $updater.checksDaily)
+                    Toggle("Install updates automatically", isOn: $updater.installsAutomatically)
+                        .disabled(!updater.checksDaily)
+                }
             }
         }
         .formStyle(.grouped)
@@ -162,6 +175,78 @@ private struct LibrarySettingsView: View {
         do {
             let roots = try await ShelfClient.shared.roots()
             status = "Connected: \(roots.roots.count) libraries, \(roots.files.formatted()) files."
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+}
+
+/// The language to look for, and an optional OpenSubtitles.com account.
+private struct SubtitleSettingsView: View {
+    @AppStorage(AppSettingsKeys.subtitleSearchLanguage) private var language = AppSettingsDefaults.subtitleSearchLanguage
+    @State private var username = ""
+    @State private var password = ""
+    @State private var signedInAs = OpenSubtitlesClient.Account.saved?.username
+    @State private var status: String?
+    @State private var signingIn = false
+
+    var body: some View {
+        Form {
+            Section {
+                SubtitleLanguagePicker(selection: $language)
+            }
+            if OpenSubtitlesClient.isConfigured {
+                Section {
+                    if let signedInAs {
+                        LabeledContent("Signed in as \(signedInAs)") {
+                            Button("Sign Out") {
+                                OpenSubtitlesClient.Account.forget()
+                                self.signedInAs = nil
+                                status = nil
+                            }
+                        }
+                    } else {
+                        TextField("Username:", text: $username, prompt: Text("Not your email address"))
+                        SecureField("Password:", text: $password)
+                        HStack {
+                            Button("Sign In") { Task { await signIn() } }
+                                .disabled(signingIn || trimmedUsername.isEmpty || password.isEmpty)
+                            if signingIn { ProgressView().controlSize(.small) }
+                            Spacer()
+                            Link("OpenSubtitles.com", destination: OpenSubtitlesClient.siteURL)
+                        }
+                    }
+                    if let status {
+                        Text(status).font(.caption).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("OpenSubtitles.com (Optional)")
+                } footer: {
+                    Text("Finding subtitles for films and TV works without an account, with a few downloads a day. Signing in to a free one gives you more. Searching sends the title you search for and, for an exact match, a fingerprint of the file, never the file itself.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var trimmedUsername: String { username.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func signIn() async {
+        signingIn = true
+        status = nil
+        defer { signingIn = false }
+        let account = OpenSubtitlesClient.Account(username: trimmedUsername, password: password)
+        do {
+            try await OpenSubtitlesClient().signIn(account)
+            guard account.save() else {
+                status = "Couldn\u{2019}t save the sign-in to your Keychain."
+                return
+            }
+            signedInAs = account.username
+            username = ""
+            password = ""
         } catch {
             status = error.localizedDescription
         }

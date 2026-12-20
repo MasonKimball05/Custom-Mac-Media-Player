@@ -32,6 +32,8 @@ struct SettingsMenuButton: View {
                 subtitleTracks: viewModel.availableSubtitleTracks(),
                 capabilities: viewModel.currentEngineCapabilities,
                 isTranslating: viewModel.translateSubtitles,
+                hasLoadedSubtitles: viewModel.loadedSubtitles.last?.isFileURL == true,
+                hasSavedSubtitles: viewModel.hasSavedSubtitles,
                 playbackRate: viewModel.playbackRate,
                 isEnabled: viewModel.currentItem != nil
             ),
@@ -51,6 +53,8 @@ private struct SettingsMenuContents: Equatable {
     let subtitleTracks: [MediaTrack]
     let capabilities: EngineCapabilities
     let isTranslating: Bool
+    let hasLoadedSubtitles: Bool
+    let hasSavedSubtitles: Bool
     let playbackRate: Float
     let isEnabled: Bool
 }
@@ -173,8 +177,20 @@ private struct SettingsMenu: View, Equatable {
             }
 
             Divider()
+            Button("Find Subtitles Online\u{2026}") {
+                NotificationCenter.default.post(name: .findSubtitles, object: nil)
+            }
             Button("Load Subtitle File\u{2026}") {
                 openSubtitlePanel()
+            }
+            if contents.hasLoadedSubtitles {
+                Button("Keep These Subtitles\u{2026}") { viewModel.reviewSubtitles() }
+            }
+            if contents.hasSavedSubtitles {
+                Button("Remove Kept Subtitles") { viewModel.removeSavedSubtitles() }
+            }
+            Button("Search Subtitles\u{2026}") {
+                NotificationCenter.default.post(name: .searchSubtitles, object: nil)
             }
             Button {
                 viewModel.translateSubtitles.toggle()
@@ -226,7 +242,7 @@ private struct SettingsMenu: View, Equatable {
         panel.allowedContentTypes = ["srt", "ass", "ssa", "vtt", "sub"].compactMap { UTType(filenameExtension: $0) }
         panel.begin { response in
             if response == .OK, let url = panel.url {
-                viewModel.loadExternalSubtitle(url: url)
+                viewModel.addSubtitleFile(url)
             }
         }
     }
