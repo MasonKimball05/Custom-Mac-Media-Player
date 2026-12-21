@@ -4,4 +4,9 @@
 //
 // Git ignores that file. Without it everything builds, minus searching OpenSubtitles.
 OPENSUBTITLES_API_KEY =
+
+// The link scheme the app registers for library items. scripts/dev.sh changes it, so a dev
+// build installed alongside the real app doesn't take shelf:// links from it.
+SHELF_URL_SCHEME = shelf
+
 #include? "../Local.xcconfig"

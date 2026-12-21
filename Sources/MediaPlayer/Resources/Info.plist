@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Media Player</string>
+	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -65,7 +65,7 @@
 			<string>com.masonkimball.MediaPlayer.shelf</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>shelf</string>
+				<string>$(SHELF_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>

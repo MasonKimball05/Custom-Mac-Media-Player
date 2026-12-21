@@ -236,6 +236,13 @@ private struct MenuBarNowPlayingView: View {
 
 /// Handles files opened via Finder ("Open With\u{2026}", double-click, drag-onto-dock-icon).
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Tells a build from scripts/dev.sh apart from the real app in the Dock.
+        if Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true {
+            NSApp.dockTile.badgeLabel = "DEV"
+        }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             NotificationCenter.default.post(name: .openMediaFileURL, object: url)

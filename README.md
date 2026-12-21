@@ -404,6 +404,20 @@ open MediaPlayer.xcodeproj
 
 Then hit Run (⌘R).
 
+### Dev builds
+
+```bash
+scripts/dev.sh          # or scripts/dev.sh --open
+```
+
+builds whatever is checked out (any branch or worktree) as **Media Player
+Dev** and installs it in `~/Applications`, next to the real app. It's a
+separate app (`com.masonkimball.MediaPlayer.dev`) with its own playlists,
+settings, and resume positions, so trying something out can't disturb the
+real app's. It says DEV on its Dock icon, never updates itself, and leaves
+`shelf://` links and Hop to the real app. Quit it before running the script
+again.
+
 ### Making a release
 
 `scripts/release.sh` builds the version in `project.yml`, signs it with the
@@ -464,6 +478,8 @@ xcodegen generate
 ```
 
 ### Debug builds share state with the installed app
+
+(Not dev builds from `scripts/dev.sh`, which are a separate app.)
 
 Every build — Debug from Xcode/DerivedData, Release, whatever's in
 `~/Applications` — uses the same bundle identifier

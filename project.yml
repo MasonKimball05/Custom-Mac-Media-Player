@@ -42,7 +42,8 @@ targets:
     info:
       path: Sources/MediaPlayer/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Media Player
+        # "Media Player Dev" for builds from scripts/dev.sh.
+        CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleShortVersionString: "1.5.0"
         CFBundleVersion: "5"
         LSMinimumSystemVersion: "26.0"
@@ -75,8 +76,10 @@ targets:
         # carries no token, so the most a stray link can do is play my own file.
         CFBundleURLTypes:
           - CFBundleURLName: com.masonkimball.MediaPlayer.shelf
+            # A dev build registers a different scheme, so shelf:// links keep going to
+            # the real app (see Config.xcconfig).
             CFBundleURLSchemes:
-              - shelf
+              - $(SHELF_URL_SCHEME)
         CFBundleDocumentTypes:
           - CFBundleTypeName: Video
             CFBundleTypeRole: Viewer
