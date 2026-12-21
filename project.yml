@@ -43,8 +43,8 @@ targets:
       path: Sources/MediaPlayer/Resources/Info.plist
       properties:
         CFBundleDisplayName: Media Player
-        CFBundleShortVersionString: "1.4.0"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.5.0"
+        CFBundleVersion: "5"
         LSMinimumSystemVersion: "26.0"
         NSHumanReadableCopyright: "Copyright © 2026 Mason Kimball."
         LSApplicationCategoryType: public.app-category.video
