@@ -22,10 +22,18 @@ if pgrep -f "$dest/Contents/MacOS/" >/dev/null; then
 fi
 
 xcodegen generate --quiet
-xcodebuild -project MediaPlayer.xcodeproj -scheme MediaPlayer -configuration Debug \
-  -derivedDataPath "$dd" -quiet \
+# The full build output goes to a log; only errors are shown, if there are any.
+mkdir -p build
+log="build/dev-build.log"
+echo "Building $name..."
+if ! xcodebuild -project MediaPlayer.xcodeproj -scheme MediaPlayer -configuration Debug \
+  -derivedDataPath "$dd" \
   PRODUCT_BUNDLE_IDENTIFIER=com.masonkimball.MediaPlayer.dev PRODUCT_NAME="$name" \
-  SHELF_URL_SCHEME=mediaplayer-dev-shelf build
+  SHELF_URL_SCHEME=mediaplayer-dev-shelf build >"$log" 2>&1; then
+  grep -E "error:" "$log" | sort -u >&2 || true
+  echo "error: the build failed; the whole output is in $log" >&2
+  exit 1
+fi
 
 mkdir -p "$HOME/Applications"
 rm -rf "$dest"

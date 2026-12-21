@@ -25,7 +25,7 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
 
     nonisolated(unsafe) private var handle: OpaquePointer?
     private var renderContext: OpaquePointer?
-    private static let eventQueue = DispatchQueue(label: "com.masonkimball.mediaplayer.mpv-events")
+    private nonisolated static let eventQueue = DispatchQueue(label: "com.masonkimball.mediaplayer.mpv-events")
 
     /// Mirrors of the last time-pos/duration values, kept for the buffered-fraction
     /// calculation below — that runs on the background event-pump thread alongside
@@ -521,7 +521,8 @@ final class MPVEngine: NSObject, PlaybackEngine, @unchecked Sendable {
     // MARK: mpv event pump (background thread, hops back to main for anything actor-isolated)
 
     nonisolated func scheduleEventDrain() {
-        let handle = handle
+        // mpv's handle is safe to use from any thread; OpaquePointer just can't say so.
+        nonisolated(unsafe) let handle = handle
         MPVEngine.eventQueue.async { [weak self] in
             guard let handle else { return }
             while true {

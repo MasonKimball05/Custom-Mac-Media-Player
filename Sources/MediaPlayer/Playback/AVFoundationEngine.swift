@@ -260,16 +260,12 @@ final class AVFoundationEngine: PlaybackEngine {
     /// inputs, so a second CIGammaAdjust pass handles that axis. mpv's -100...100 range is
     /// followed here too, mapped onto each filter's own native range.
     ///
-    /// The synchronous `AVMutableVideoComposition(asset:applyingCIFiltersWithHandler:)`
-    /// initializer is deprecated as of macOS 15 in favor of this async factory — the
-    /// filter handler itself still runs synchronously per-frame either way, only
-    /// building the composition object up front becomes a completion-handler callback.
-    /// The whole `AVMutableVideoComposition` class is itself further deprecated as of
-    /// macOS 26 in favor of a new `AVVideoComposition.Configuration` API with no
-    /// established usage patterns yet at time of writing — not worth chasing for one
-    /// warning until it's had a macOS release or two to mature.
+    /// The completion-handler factory on (immutable) `AVVideoComposition`: the
+    /// `AVMutableVideoComposition` one is deprecated as of macOS 26, and its replacement,
+    /// `init(applyingFiltersTo:applier:)`, needs macOS 27. This one is deprecated only from
+    /// 27, so move to that once the app requires it.
     private func attachVideoComposition(to playerItem: AVPlayerItem) {
-        AVMutableVideoComposition.videoComposition(with: playerItem.asset, applyingCIFiltersWithHandler: { [weak self] request in
+        AVVideoComposition.videoComposition(with: playerItem.asset, applyingCIFiltersWithHandler: { [weak self] request in
             guard let self else {
                 request.finish(with: request.sourceImage, context: nil)
                 return
@@ -469,13 +465,16 @@ final class AVFoundationEngine: PlaybackEngine {
 
     private func addPeriodicTimeObserver() {
         let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
+        // Delivered on the main queue (asked for above), so on the main actor.
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self, time.seconds.isFinite else { return }
-            self.delegate?.engineDidUpdateTime(time.seconds)
+            MainActor.assumeIsolated {
+                guard let self, time.seconds.isFinite else { return }
+                self.delegate?.engineDidUpdateTime(time.seconds)
 
-            if let item = self.player.currentItem, item.duration.seconds.isFinite, item.duration.seconds > 0 {
-                let loaded = item.loadedTimeRanges.reduce(0.0) { $0 + $1.timeRangeValue.duration.seconds }
-                self.delegate?.engineDidUpdateBufferedFraction(min(1, loaded / item.duration.seconds))
+                if let item = self.player.currentItem, item.duration.seconds.isFinite, item.duration.seconds > 0 {
+                    let loaded = item.loadedTimeRanges.reduce(0.0) { $0 + $1.timeRangeValue.duration.seconds }
+                    self.delegate?.engineDidUpdateBufferedFraction(min(1, loaded / item.duration.seconds))
+                }
             }
         }
     }

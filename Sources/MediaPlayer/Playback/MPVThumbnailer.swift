@@ -118,7 +118,7 @@ final class MPVThumbnailer: @unchecked Sendable {
     }
 
     private func command(_ handle: OpaquePointer, _ args: [String]) -> Int32 {
-        var cStrings = args.map { strdup($0) }
+        let cStrings = args.map { strdup($0) }
         defer { cStrings.forEach { free($0) } }
         var pointers: [UnsafePointer<CChar>?] = cStrings.map { UnsafePointer($0) } + [nil]
         return mpv_command(handle, &pointers)
@@ -128,7 +128,7 @@ final class MPVThumbnailer: @unchecked Sendable {
     /// and scaled down to `maxWidth`.
     private func screenshot(_ handle: OpaquePointer, maxWidth: Int) -> CGImage? {
         let names = ["screenshot-raw", "video"]
-        var cStrings = names.map { strdup($0) }
+        let cStrings = names.map { strdup($0) }
         defer { cStrings.forEach { free($0) } }
         var pointers: [UnsafePointer<CChar>?] = cStrings.map { UnsafePointer($0) } + [nil]
         var result = mpv_node()
