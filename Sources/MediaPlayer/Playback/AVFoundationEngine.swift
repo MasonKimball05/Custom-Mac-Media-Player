@@ -104,6 +104,10 @@ final class AVFoundationEngine: PlaybackEngine {
     }
 
     func stop() {
+        // Or the old file's length, if it was still being worked out, would arrive after the
+        // other engine has taken over, and be taken for the new file's.
+        itemStatusObservation = nil
+        itemDurationObservation = nil
         resetAssetDetails()
         legibleOutput = nil
         player.pause()
